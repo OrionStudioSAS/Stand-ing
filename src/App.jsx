@@ -2676,8 +2676,21 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     updateItem(draggingId, floorDragPatch(point, dragged, width, depth, layout, genericCarpetFootprintEnabled));
   };
 
+  // A LED rail taken from the shop joins the stand's LED composition (same rails, same
+  // "Spot LED" line, spots beyond the pack billed as extra spots) instead of a separate object.
+  const addRailsToLedPlan = (entry, quantity = 1) => {
+    if (!isLedRailEntry(entry) || !ledRailSourceEntries.length || isSignatureStand) return false;
+    const wanted = ledSpotsPerRail(entry);
+    const size = ledRailSizeOptions.includes(wanted) ? wanted : ledRailSizeOptions[ledRailSizeOptions.length - 1];
+    if (!size) return false;
+    const current = ledRailsEnabled ? ledRailSizes : [];
+    updateLedRailPlan([...current, ...Array.from({ length: Math.max(1, Number(quantity || 1)) }, () => size)]);
+    return true;
+  };
+
   const addItem = (entry, options = {}, quantity = 1) => {
     if (readOnly) return;
+    if (addRailsToLedPlan(entry, quantity)) return;
     if (isSignatureStand && isSignatureArchItem(entry) && !signatureArchFitsDepth(entry, depth)) {
       showPlacementMessage(`Cette arche nécessite au moins ${signatureArchMinimumDepth(signatureArchVariant(entry).size).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur.`);
       return;
@@ -2714,6 +2727,15 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const removeOptionalItem = (typeOrTypes) => {
     if (readOnly) return;
     const types = new Set([typeOrTypes].flat().filter(Boolean));
+    // LED rails from the composition: remove the last rail of that size from the LED plan.
+    const railEntry = [...types].map((type) => findCatalogEntry(availableCatalog, type)).find((entry) => entry && isLedRailEntry(entry));
+    const hasManualRail = items.some((item) => types.has(item.type) && !isAutomaticLedRailItem(item));
+    if (railEntry && !hasManualRail && ledRailsEnabled && ledRailSizes.length) {
+      const size = ledSpotsPerRail(railEntry);
+      const index = ledRailSizes.lastIndexOf(size);
+      updateLedRailPlan(ledRailSizes.filter((_, railIndex) => railIndex !== (index >= 0 ? index : ledRailSizes.length - 1)));
+      return;
+    }
     setItems((current) => {
       const reversed = [...current].reverse();
       // Paid items go first; once none are left, included ones (e.g. stools) can be removed too.
@@ -9289,19 +9311,28 @@ function buildValidationSectionRows({
     });
   });
 
-  if (ledRailsEnabled) {
+  // LED rails placed as separate objects (older scenes) are part of the same "Spot LED" row.
+  const manualLedItems = safeItems.filter((item) => !isAutomaticLedRailItem(item) && isLedRailEntry(findCatalogEntry(catalog, item.type) || item));
+  const manualLedTypes = new Set(manualLedItems.map((item) => item.type));
+  const manualLedLines = lines.filter((line) => manualLedTypes.has(line.type) && !line.optionForItemId && Number(line.total || 0) !== 0);
+  if (ledRailsEnabled || manualLedItems.length) {
     const ledExtraLine = lines.find((line) => line.type === 'led-extra-spots');
-    const ledExtraTotal = Number(ledExtraLine?.total || 0);
+    const railSpots = (item) => ledSpotsPerRail(findCatalogEntry(catalog, item.type) || item);
+    const manualSpots = manualLedItems.reduce((sum, item) => sum + railSpots(item), 0);
+    const billedManualSpots = manualLedLines.reduce((sum, line) => sum + Number(line.quantity || 0) * ledSpotsPerRail(findCatalogEntry(catalog, line.type) || line), 0);
+    const totalSpots = (ledRailsEnabled ? Number(ledSpotCount || 0) : 0) + manualSpots;
+    const extraSpots = Number(ledExtraLine?.quantity || 0) + billedManualSpots;
+    const ledPaidTotal = roundCurrency(Number(ledExtraLine?.total || 0) + manualLedLines.reduce((sum, line) => sum + Number(line.total || 0), 0));
     pushRow('electricity', {
       id: 'spots-led',
     optionKey: 'led',
       label: 'Spot LED',
-      detail: ledExtraLine
-        ? `${ledSpotCount || 0} spots · dont ${ledExtraLine.quantity} supplémentaire${ledExtraLine.quantity > 1 ? 's' : ''}`
-        : `${ledSpotCount || 0} spots`,
+      detail: extraSpots > 0
+        ? `${totalSpots} spots · dont ${extraSpots} supplémentaire${extraSpots > 1 ? 's' : ''}`
+        : `${totalSpots} spots`,
       imageUrl: validationLedThumb(autoSpotsRule, catalog),
-      badge: ledExtraTotal > 0 ? priceBadge(ledExtraTotal) : 'Inclus',
-      badgeTone: ledExtraTotal > 0 ? 'price' : 'included',
+      badge: ledPaidTotal > 0 ? priceBadge(ledPaidTotal) : 'Inclus',
+      badgeTone: ledPaidTotal > 0 ? 'price' : 'included',
     });
   }
 
@@ -9309,7 +9340,7 @@ function buildValidationSectionRows({
   // from the shop is free but has no "included" flag): billing takes the first N objects of a type,
   // so those must show here, otherwise they appear nowhere (no supplement line either).
   // Same split as billing: the first N objects in inclusion order are included, the rest have a priced line.
-  safeItems.filter(shopCartItemVisible).filter((item) => !isSignatureStand && isItemCoveredByQuota(item, safeItems, includedCounts)).forEach((item) => {
+  safeItems.filter(shopCartItemVisible).filter((item) => !manualLedTypes.has(item.type)).filter((item) => !isSignatureStand && isItemCoveredByQuota(item, safeItems, includedCounts)).forEach((item) => {
     const entry = findCatalogEntry(catalog, item.type) || item;
     const section = validationCategoryFromEntry(entry, item);
     const mergedCounterSizeLine = isWoodReceptionDeskItem(item) ? counterSizeSupplementByItemId.get(item.id) : null;
@@ -9332,6 +9363,7 @@ function buildValidationSectionRows({
   visibleSupplementLines
     .filter((line) => !validationLineHandledByOptions(line))
     .filter((line) => !validationLineMergedIntoCounterRow(line, safeItems))
+    .filter((line) => !manualLedTypes.has(line.type) || line.optionForItemId)
     .forEach((line, index) => {
       if (renderedSupplementLineKeys.has(supplementLineKey(line))) return;
       const associatedItem = line.optionForItemId ? safeItems.find((item) => item.id === line.optionForItemId) : null;
