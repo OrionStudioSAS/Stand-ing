@@ -388,3 +388,26 @@
   outline: 2px solid #3467bd;
   outline-offset: 2px;
 }
+
+/* Extra (paid) spots beyond the included quota. */
+.led-rail-editor .led-rail-summary-badge.paid {
+  color: #9a5b00;
+  background: #fff1d6;
+  text-transform: none;
+}
+
+.led-rail-editor .led-rail-gauge span.extra {
+  background: #e07a00;
+  box-shadow: 0 0 6px rgba(224, 122, 0, 0.45);
+}
+
+.led-rail-editor .led-rail-add button.paid {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.led-rail-editor .led-rail-add button small {
+  color: #9a5b00;
+  font-size: 0.66rem;
+  font-weight: 800;
+}

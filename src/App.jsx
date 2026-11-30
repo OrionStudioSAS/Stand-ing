@@ -221,6 +221,8 @@ const counterLogoPrices = [
 const reserveWallCoverEdgeInset = 0.02;
 const collisionPlacementStep = 0.25;
 const ledSpotAreaMeters = 3;
+// Fallback price (€ HT) of an extra LED spot when the rail asset has no price.
+const ledExtraSpotDefaultUnitPrice = 45;
 const ledRailDefaultCenterY = fixedWallHeight - 0.11;
 const ceilingObjectBottomY = 3;
 const ceilingObjectEdgeInset = 0.5;
@@ -1677,8 +1679,6 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       setLedRailsEnabled(false);
       return;
     }
-    const total = next.reduce((sum, size) => sum + size, 0);
-    if (total > ledSpotCapacity) return;
     const isDefault = next.length === defaultLedRailSizes.length && next.every((size, index) => size === defaultLedRailSizes[index]);
     setLedRailPlan(isDefault ? null : next);
     setLedRailsEnabled(true);
@@ -1887,7 +1887,8 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     wallCoverSurfaces,
     ledRailsEnabled,
     expectedLedSpotCount: ledSpotCount,
-  }), [area, availableCatalog, visibleSceneItems, assetPackLabel, initialScene, width, depth, layout, selectedTechnicalFloor, selectedCarpetColor, selectedCarpetFootprintColor, genericCarpetFootprintEnabled, selectedWallFabricColor, effectiveDefaultColorOptions, wallCovers, wallCoverSurfaces, carpetGroupConfigOptionsList, carpetConfigOptions, thickCarpetEnabled, thickFootprintArea, isSignatureStand, ledRailsEnabled, ledSpotCount]);
+    includedLedSpotCount: ledSpotCapacity,
+  }), [area, availableCatalog, visibleSceneItems, assetPackLabel, initialScene, width, depth, layout, selectedTechnicalFloor, selectedCarpetColor, selectedCarpetFootprintColor, genericCarpetFootprintEnabled, selectedWallFabricColor, effectiveDefaultColorOptions, wallCovers, wallCoverSurfaces, carpetGroupConfigOptionsList, carpetConfigOptions, thickCarpetEnabled, thickFootprintArea, isSignatureStand, ledRailsEnabled, ledSpotCount, ledSpotCapacity]);
   const estimatedTotal = scenePricing.total;
   // Automatic items (partition heads, reserve, LED…) stay out of the cart unless they are billed.
   const cartItems = useMemo(() => visibleSceneItems.filter((item) => {
@@ -1947,6 +1948,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       autoSpotsRule: autoSpotsBaseRule,
       ...(isSignatureStand ? { signatureLightingVersion: 1 } : {}),
       ledSpotCount,
+      ledIncludedSpotCount: ledSpotCapacity,
       ledRailOverrides,
       ledRailPlan,
       reserveOptionType: effectiveReserveOptionType,
@@ -3463,6 +3465,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
             ledRailSizeVisuals={ledRailSizeVisuals}
             ledRailWalls={ledRailWalls}
             ledSpotCapacity={ledSpotCapacity}
+            ledExtraSpotPrice={ledExtraSpotUnitPrice(ledRailSourceEntries, assetPackLabel)}
             ledRailCustomized={Boolean(ledRailPlan)}
             onLedRailPlan={updateLedRailPlan}
             onReserveOption={(type) => { if (!readOnly) { if (type === '__none__') { removeReserve(); } else { setReserveOptionType(type); } } }}
@@ -5933,6 +5936,7 @@ function OptionsStepPanel({
   ledRailSizeVisuals = {},
   ledRailWalls = [],
   ledSpotCapacity = 0,
+  ledExtraSpotPrice = 0,
   ledRailCustomized = false,
   onLedRailPlan,
   onReserveOption,
@@ -6078,6 +6082,7 @@ function OptionsStepPanel({
           enabled={ledRailsEnabled}
           spotCount={ledSpotCount}
           capacity={ledSpotCapacity}
+          extraSpotPrice={ledExtraSpotPrice}
           railSizes={ledRailSizes}
           sizeOptions={ledRailSizeOptions}
           sizeVisuals={ledRailSizeVisuals}
@@ -9253,7 +9258,8 @@ function buildValidationSectionRows({
     optionKey: 'coton',
       label: `Bâche - ${surface.label || 'cloison'}`,
       detail: validationWallCoverDetail(surface, includedMl, billableMl),
-      imageUrl: preview?.url || '',
+      // Generic banner thumbnail until the exhibitor provides the visual.
+      imageUrl: preview?.url || '/images/recap/bache.svg',
       swatchColor: '#dfe5ee',
       badge: priceBadge(total),
       badgeTone: isSignatureStand || total > 0 ? 'price' : 'included',
@@ -9262,18 +9268,30 @@ function buildValidationSectionRows({
   });
 
   if (ledRailsEnabled) {
+    const ledExtraLine = lines.find((line) => line.type === 'led-extra-spots');
+    const ledExtraTotal = Number(ledExtraLine?.total || 0);
     pushRow('electricity', {
       id: 'spots-led',
     optionKey: 'led',
       label: 'Spot LED',
-      detail: `${ledSpotCount || 0} spots`,
+      detail: ledExtraLine
+        ? `${ledSpotCount || 0} spots · dont ${ledExtraLine.quantity} supplémentaire${ledExtraLine.quantity > 1 ? 's' : ''}`
+        : `${ledSpotCount || 0} spots`,
       imageUrl: validationLedThumb(autoSpotsRule, catalog),
-      badge: 'Inclus',
-      badgeTone: 'included',
+      badge: ledExtraTotal > 0 ? priceBadge(ledExtraTotal) : 'Inclus',
+      badgeTone: ledExtraTotal > 0 ? 'price' : 'included',
     });
   }
 
-  safeItems.filter(shopCartItemVisible).filter((item) => !isSignatureStand && isIncludedSceneItem(item)).forEach((item) => {
+  // Included = flagged by the pack, or covered by the pack quota (e.g. a stool removed then put back
+  // from the shop is free but has no "included" flag): billing takes the first N objects of a type,
+  // so those must show here, otherwise they appear nowhere (no supplement line either).
+  const coveredByQuota = (item) => {
+    const includedCount = includedCounts.get(item.type) || 0;
+    if (!includedCount) return false;
+    return safeItems.filter((candidate) => candidate.type === item.type).findIndex((candidate) => candidate.id === item.id) < includedCount;
+  };
+  safeItems.filter(shopCartItemVisible).filter((item) => !isSignatureStand && (isIncludedSceneItem(item) || coveredByQuota(item))).forEach((item) => {
     const entry = findCatalogEntry(catalog, item.type) || item;
     const section = validationCategoryFromEntry(entry, item);
     const mergedCounterSizeLine = isWoodReceptionDeskItem(item) ? counterSizeSupplementByItemId.get(item.id) : null;
@@ -9769,6 +9787,8 @@ function validationLineHandledByOptions(line = {}) {
   // Banner rows already deduct the included metres surface by surface.
   if (type === 'wall-cover' || type === 'wall-cover-allowance') return true;
   if (type === 'signature-footprint-color') return true;
+  // Extra LED spots are priced on the "Spot LED" row.
+  if (type === 'led-extra-spots') return true;
   if (type.startsWith('color-')) return true;
   if (label.includes('moquette') || label.includes('empreinte') || label.includes('coton')) return true;
   if (label.includes('reserve') || label.includes('tete de cloison')) return true;
@@ -10080,6 +10100,7 @@ function LedRailOptionCard({
   enabled,
   spotCount,
   capacity = 0,
+  extraSpotPrice = 0,
   railSizes = [],
   sizeOptions = [],
   sizeVisuals = {},
@@ -10093,6 +10114,11 @@ function LedRailOptionCard({
   const cap = Math.max(Number(capacity || 0), Number(spotCount || 0));
   const used = railSizes.reduce((sum, size) => sum + size, 0);
   const remaining = Math.max(0, cap - used);
+  // Spots beyond the included quota stay possible, billed per spot.
+  const extra = Math.max(0, used - cap);
+  const extraTotal = roundCurrency(extra * Number(extraSpotPrice || 0));
+  const extraPriceFor = (addedSpots) => roundCurrency(Math.max(0, addedSpots - remaining) * Number(extraSpotPrice || 0));
+  const euro = (value) => Number(value || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
   const editable = Boolean(onPlanChange) && sizeOptions.length > 0 && railSizes.length > 0;
   const wallText = (wall) => t(wall === 'left' ? 'led_wall_left' : wall === 'right' ? 'led_wall_right' : wall === 'surface' ? 'led_wall_surface' : 'led_wall_back');
   const setSize = (index, size) => onPlanChange?.(railSizes.map((current, railIndex) => (railIndex === index ? size : current)));
@@ -10121,13 +10147,17 @@ function LedRailOptionCard({
       <div className="led-rail-summary">
         <div className="led-rail-summary-head">
           <span className="led-rail-summary-count"><strong>{used}</strong><span>/ {cap} {t('led_spots')}</span></span>
-          <span className="led-rail-summary-badge">{t('led_included')}</span>
+          <span className={`led-rail-summary-badge${extra > 0 ? ' paid' : ''}`}>{extra > 0 ? `+ ${euro(extraTotal)} € ${t('led_ht')}` : t('led_included')}</span>
         </div>
-        <div className="led-rail-gauge" role="meter" aria-valuemin={0} aria-valuemax={cap} aria-valuenow={used} aria-label={t('option_led')}>
-          {Array.from({ length: cap }, (_, index) => <span key={index} className={index < used ? 'on' : ''} />)}
+        <div className="led-rail-gauge" role="meter" aria-valuemin={0} aria-valuemax={Math.max(cap, used)} aria-valuenow={used} aria-label={t('option_led')}>
+          {Array.from({ length: Math.max(cap, used) }, (_, index) => <span key={index} className={index >= cap ? 'extra' : index < used ? 'on' : ''} />)}
         </div>
         <small className="led-rail-summary-note">
-          {remaining > 0 ? t(remaining > 1 ? 'led_remaining' : 'led_remaining_one', { count: remaining }) : t('led_full')}
+          {remaining > 0
+            ? t(remaining > 1 ? 'led_remaining' : 'led_remaining_one', { count: remaining })
+            : extra > 0
+              ? t(extra > 1 ? 'led_extra' : 'led_extra_one', { count: extra, price: euro(extraSpotPrice) })
+              : t('led_full_paid', { price: euro(extraSpotPrice) })}
         </small>
       </div>
 
@@ -10151,7 +10181,7 @@ function LedRailOptionCard({
                         aria-checked={option === size}
                         className={option === size ? 'active' : ''}
                         title={t('led_size_title', { count: option })}
-                        disabled={disabled || (option !== size && option - size > remaining)}
+                        disabled={disabled}
                         onClick={() => option !== size && setSize(index, option)}
                       >
                         {option}
@@ -10178,8 +10208,9 @@ function LedRailOptionCard({
             <span>{t('led_add_title')}</span>
             <div>
               {sizeOptions.map((option) => (
-                <button key={option} type="button" disabled={disabled || option > remaining} onClick={() => addRail(option)}>
+                <button key={option} type="button" className={extraPriceFor(option) > 0 ? 'paid' : ''} disabled={disabled} onClick={() => addRail(option)}>
                   <Plus size={14} /> {t('led_size_title', { count: option })}
+                  {extraPriceFor(option) > 0 && <small>+ {euro(extraPriceFor(option))} € {t('led_ht')}</small>}
                 </button>
               ))}
             </div>
@@ -19976,7 +20007,7 @@ function includedItemQuotaFromItems(items = []) {
   }, {});
 }
 
-function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuota = null, colorSelections = [], technicalFloor = null, wallCovers = {}, wallCoverSurfaces = [], ledRailsEnabled = true, expectedLedSpotCount = 0 }) {
+function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuota = null, colorSelections = [], technicalFloor = null, wallCovers = {}, wallCoverSurfaces = [], ledRailsEnabled = true, expectedLedSpotCount = 0, includedLedSpotCount = null }) {
   const safeItems = (items || []).filter(Boolean);
   const insureAllFurniture = isSignatureScene(scene);
   const basePrice = 0;
@@ -20178,6 +20209,14 @@ function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuot
       });
       if (quote.discount > 0) lines.push({ type: 'wall-cover-allowance', label: `Forfait bâches inclus — déduction ${formatNumber(includedQuantity)} ml`, quantity: 1, unitPrice: -quote.discount, total: -quote.discount, reference: 'BACHE-INCLUSE' });
     }
+  }
+
+  // LED spots beyond the pack quota (all included spots already placed) are billed per spot.
+  const ledExtraLine = ledExtraSpotsLine(safeItems, catalog, salonLabel,
+    includedLedSpotCount ?? scene?.options?.ledIncludedSpotCount ?? scene?.source_payload?.options?.ledIncludedSpotCount);
+  if (ledExtraLine) {
+    itemsTotal += ledExtraLine.total;
+    lines.push(ledExtraLine);
   }
 
   manualPurchaseOrderLines(scene).forEach((line) => {
@@ -21667,6 +21706,34 @@ function resolveLedRailPlan(entries, spotCount, customPlan = null) {
   const list = Array.isArray(entries) ? entries : [entries].filter(Boolean);
   if (!list.length) return [];
   return sizes.map((size) => list.find((entry) => ledSpotsPerRail(entry) === size) || list[0]);
+}
+
+// Price of one extra LED spot: the lowest rail price per spot set in the asset bank for the pack
+// (e.g. 3-spot rail 118 € → 39,33 €/spot), or a default when no rail has a price.
+function ledExtraSpotUnitPrice(entries = [], salonLabel = '') {
+  const perSpot = (entries || [])
+    .map((entry) => assetUnitPrice(entry, salonLabel) / Math.max(1, ledSpotsPerRail(entry)))
+    .filter((price) => price > 0);
+  return perSpot.length ? roundCurrency(Math.min(...perSpot)) : ledExtraSpotDefaultUnitPrice;
+}
+
+function ledExtraSpotsLine(items = [], catalogEntries = [], salonLabel = '', includedSpotCount = null) {
+  const included = Math.floor(Number(includedSpotCount));
+  if (!Number.isFinite(included) || included < 0) return null;
+  const rails = (items || []).filter(isAutomaticLedRailItem);
+  const railEntries = rails.map((item) => findCatalogEntry(catalogEntries, item.type) || item);
+  const spots = railEntries.reduce((sum, entry) => sum + ledSpotsPerRail(entry), 0);
+  const quantity = spots - included;
+  if (quantity <= 0) return null;
+  const unitPrice = ledExtraSpotUnitPrice(railEntries, salonLabel);
+  return {
+    type: 'led-extra-spots',
+    label: 'Spots LED supplémentaires',
+    quantity,
+    unitPrice,
+    total: roundCurrency(quantity * unitPrice),
+    reference: 'SPOT-LED-SUPP',
+  };
 }
 
 function ledSpotsPerRail(entry = {}) {

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <defs>
+    <radialGradient id="g1" cx="0.2" cy="0.2" r="0.7"><stop offset="0" stop-color="#2e8cff" stop-opacity="0.32"/><stop offset="1" stop-color="#2e8cff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="g2" cx="0.85" cy="0.85" r="0.6"><stop offset="0" stop-color="#ff6e5a" stop-opacity="0.26"/><stop offset="1" stop-color="#ff6e5a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="g3" cx="0.65" cy="0.15" r="0.5"><stop offset="0" stop-color="#a05aff" stop-opacity="0.24"/><stop offset="1" stop-color="#a05aff" stop-opacity="0"/></radialGradient>
+    <clipPath id="banner"><rect x="16" y="10" width="64" height="76" rx="3"/></clipPath>
+  </defs>
+  <rect width="96" height="96" rx="14" fill="#eef2f7"/>
+  <!-- banner -->
+  <rect x="16" y="10" width="64" height="76" rx="3" fill="#ffffff" stroke="#c9d0d9"/>
+  <g clip-path="url(#banner)">
+    <rect x="16" y="10" width="64" height="76" fill="url(#g1)"/>
+    <rect x="16" y="10" width="64" height="76" fill="url(#g2)"/>
+    <rect x="16" y="10" width="64" height="76" fill="url(#g3)"/>
+    <path d="M12 40 C34 22 56 62 84 36" fill="none" stroke="#000" stroke-opacity="0.07" stroke-width="2"/>
+    <path d="M12 58 C34 44 58 76 84 54" fill="none" stroke="#000" stroke-opacity="0.06" stroke-width="3"/>
+  </g>
+  <rect x="21" y="15" width="54" height="66" fill="none" stroke="#000" stroke-opacity="0.3" stroke-width="1" stroke-dasharray="3 2"/>
+  <!-- image icon -->
+  <rect x="38" y="28" width="20" height="15" rx="2" fill="none" stroke="#1d2a44" stroke-width="1.6"/>
+  <circle cx="43.5" cy="32.5" r="1.8" fill="#1d2a44"/>
+  <path d="M39.5 41 L45.5 35.5 L49.5 39 L52.5 36.5 L56.5 41" fill="none" stroke="#1d2a44" stroke-width="1.6" stroke-linejoin="round"/>
+  <!-- copy -->
+  <text x="48" y="55" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="7.5" font-weight="900" fill="#000">VOTRE</text>
+  <text x="48" y="64" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="7.5" font-weight="900" fill="#000">VISUEL ICI</text>
+  <rect x="34" y="68" width="28" height="7" rx="3.5" fill="#fff" stroke="#000" stroke-width="0.8"/>
+  <rect x="38" y="70.8" width="20" height="1.4" rx="0.7" fill="#000" fill-opacity="0.55"/>
+</svg>
