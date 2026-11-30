@@ -24480,28 +24480,23 @@ function createGenericWallCoverTexture(width = 1, height = 1) {
   const H = canvas.height;
   const unit = Math.min(W, H);
 
-  // Deep night-blue base.
-  const base = ctx.createLinearGradient(0, 0, W, H);
-  base.addColorStop(0, '#0b1a3d');
-  base.addColorStop(0.55, '#16306b');
-  base.addColorStop(1, '#2a1a55');
-  ctx.fillStyle = base;
+  // Plain white base.
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
 
   // Soft aurora glows, placed relative to the banner so every format stays balanced.
   const glow = (x, y, r, color) => {
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     g.addColorStop(0, color);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
+    g.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
   };
-  ctx.globalCompositeOperation = 'lighter';
-  glow(W * 0.18, H * 0.2, Math.max(W, H) * 0.55, 'rgba(46, 140, 255, 0.55)');
-  glow(W * 0.85, H * 0.85, Math.max(W, H) * 0.5, 'rgba(255, 110, 90, 0.42)');
-  glow(W * 0.62, H * 0.12, Math.max(W, H) * 0.38, 'rgba(160, 90, 255, 0.38)');
-  glow(W * 0.5, H * 0.55, unit * 0.7, 'rgba(110, 220, 255, 0.22)');
-  ctx.globalCompositeOperation = 'source-over';
+  // Pastel tints over white so the black copy stays readable.
+  glow(W * 0.18, H * 0.2, Math.max(W, H) * 0.55, 'rgba(46, 140, 255, 0.22)');
+  glow(W * 0.85, H * 0.85, Math.max(W, H) * 0.5, 'rgba(255, 110, 90, 0.18)');
+  glow(W * 0.62, H * 0.12, Math.max(W, H) * 0.38, 'rgba(160, 90, 255, 0.16)');
+  glow(W * 0.5, H * 0.55, unit * 0.7, 'rgba(110, 220, 255, 0.12)');
 
   // Flowing ribbons across the banner.
   ctx.lineCap = 'round';
@@ -24511,14 +24506,14 @@ function createGenericWallCoverTexture(width = 1, height = 1) {
     const y0 = H * (0.25 + t * 0.6);
     ctx.moveTo(-W * 0.05, y0);
     ctx.bezierCurveTo(W * 0.3, y0 - H * (0.35 - t * 0.2), W * 0.65, y0 + H * (0.3 - t * 0.15), W * 1.05, y0 - H * 0.12);
-    ctx.strokeStyle = `rgba(255, 255, 255, ${0.05 + 0.05 * (1 - Math.abs(t - 0.5) * 2)})`;
+    ctx.strokeStyle = `rgba(0, 0, 0, ${0.04 + 0.04 * (1 - Math.abs(t - 0.5) * 2)})`;
     ctx.lineWidth = Math.max(2, unit * (0.004 + 0.01 * t));
     ctx.stroke();
   }
 
   // Fine dot grid for texture.
   const dot = Math.max(14, Math.round(unit / 26));
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
   for (let y = dot / 2; y < H; y += dot) {
     for (let x = dot / 2; x < W; x += dot) {
       ctx.beginPath();
@@ -24529,7 +24524,7 @@ function createGenericWallCoverTexture(width = 1, height = 1) {
 
   // Thin inset frame marking the safe area.
   const margin = unit * 0.06;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
   ctx.lineWidth = Math.max(2, unit * 0.004);
   ctx.setLineDash([unit * 0.03, unit * 0.02]);
   ctx.strokeRect(margin, margin, W - margin * 2, H - margin * 2);
@@ -24549,12 +24544,9 @@ function createGenericWallCoverTexture(width = 1, height = 1) {
   const maxTextWidth = W - margin * 4;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffffff';
-  ctx.shadowColor = 'rgba(5, 12, 35, 0.45)';
-  ctx.shadowBlur = unit * 0.03;
+  ctx.fillStyle = '#000000';
   const titleSize = fitFont('VOTRE VISUEL ICI', 900, unit * 0.16, maxTextWidth);
   ctx.fillText('VOTRE VISUEL ICI', W / 2, H * 0.44);
-  ctx.shadowBlur = 0;
 
   // Size pill.
   const dims = `${formatNumberFr(widthM)} × ${formatNumberFr(heightM)} m`;
@@ -24562,20 +24554,20 @@ function createGenericWallCoverTexture(width = 1, height = 1) {
   const pillWidth = ctx.measureText(dims).width + pillSize * 1.6;
   const pillHeight = pillSize * 1.9;
   const pillY = H * 0.44 + titleSize * 0.62 + pillHeight * 0.1;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#000000';
   ctx.lineWidth = Math.max(1.5, pillSize * 0.06);
   ctx.beginPath();
   ctx.roundRect(W / 2 - pillWidth / 2, pillY, pillWidth, pillHeight, pillHeight / 2);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#000000';
   ctx.fillText(dims, W / 2, pillY + pillHeight / 2);
 
   // Footer note.
   const note = 'Visuel générique · fichier HD fourni par l’exposant';
   fitFont(note, 500, Math.min(pillSize * 0.62, unit * 0.04), maxTextWidth);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
   ctx.fillText(note, W / 2, Math.min(H - margin * 1.8, pillY + pillHeight + pillSize * 1.3));
 
   const texture = new CanvasTexture(canvas);
