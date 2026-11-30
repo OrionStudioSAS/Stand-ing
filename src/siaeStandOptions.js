@@ -1,6 +1,13 @@
 export const thickCarpetRate = 22;
 export const siaeSurfaceColorRate = 10;
 export const siaeViscomMinArea = 25;
+export const siaeViscomAssetType = 'asset-viscom-5mm-1000x1000mm-mr38z5uk';
+
+export function isSiaeViscomShopType(type, packLabel) {
+  return (type === siaeViscomAssetType
+    || type === 'asset-viscom-5mm-800x1200mm-mr38yv2y'
+    || type === 'variant-group-nouveau-groupe-de-variantes-mr392kwa') && isSiaePackLabel(packLabel);
+}
 
 export function isSiaePackLabel(label = '') {
   const key = String(label).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();

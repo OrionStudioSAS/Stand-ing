@@ -20,9 +20,13 @@ const palette = (usage, legacyPrice, paidLabel) => ({
   },
 });
 const viscomType = 'asset-viscom-5mm-1000x1000mm-mr38z5uk';
+const viscomGroupType = 'variant-group-nouveau-groupe-de-variantes-mr392kwa';
 const viscomSlot = 'texture-slot-1783513913399';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=', 'base64');
 const assets = [
+  { type: viscomGroupType, label: 'Affiche Viscom 5mm', is_active: true,
+    dimensions: { packs: ['Équipé'], isVariantGroup: true, variantAssetTypes: [viscomType] } },
+  { type: 'test-included-stool', label: 'Tabouret test', is_active: true, dimensions: { packs: ['Équipé'], size: [.4, .8, .4] } },
   { type: viscomType, label: '1000x1000mm', is_active: true, model_url: '/__viscom_fixture.obj',
     dimensions: {
       packs: ['Équipé'], size: [1, 1, .05], mountType: 'wall', wallY: 1.6,
@@ -35,7 +39,7 @@ const assets = [
 const scene = {
   id: 'equipped-reserve-test', project_name: 'NOM STAND (test)', offer: 'SIAE',
   dimensions: { width: 5, depth: 5 }, layout: 'u', items: [], client_status: 'draft',
-  options: { ledRailsEnabled: false },
+  options: { ledRailsEnabled: false, includedItemQuota: { [viscomType]: 1, 'test-included-stool': 2 } },
   source_payload: { reserveRules: { medium: { includedType: two.type, options: [] }, large: { includedType: three.type, options: [] } } },
 };
 const appId = resolve('src/__equipped-reserves-app.jsx');
@@ -76,7 +80,7 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
           window.viscomMaterial = child.material.map?.image instanceof HTMLCanvasElement ? 'uploaded' : child.material.map ? 'catalog' : 'missing';
         }
         child.material = applyPoweredSurfaceMaterial(child.material, item);`)
-      .replace('  const estimatedTotal = scenePricing.total;', '  window.probe={automaticReserveItems,siaeViscom,scenePricing,visibleSceneItems};\n  const estimatedTotal = scenePricing.total;');
+      .replace('  const estimatedTotal = scenePricing.total;', `  window.probe={automaticReserveItems,siaeViscom,scenePricing,visibleSceneItems,priceViscom:()=>calculateScenePricing({catalog:availableCatalog,items:[...visibleSceneItems,{id:"shop-viscom",type:"${viscomType}",included:true,options:{unitPrice:130}}],salonLabel:assetPackLabel,scene:initialScene}).lines.find(line=>line.type==="${viscomType}")};\n  const estimatedTotal = scenePricing.total;`);
     if (id === pageId) return harness;
     if (id === storeId) return store;
   },
@@ -106,7 +110,21 @@ try {
     await page.waitForFunction(type => window.probe?.automaticReserveItems[0]?.type === type, type);
     await page.getByRole('button', { name: /Configuration/ }).first().click();
   };
+  const checkShop = async () => {
+    await page.getByRole('button', { name: /Boutique/ }).first().click();
+    const viscomCard = page.locator('.shop-card').filter({ hasText: 'Affiche Viscom 5mm' });
+    await viscomCard.waitFor();
+    assert.equal(await viscomCard.locator('.shop-badge.included').count(), 0);
+    await page.locator('.shop-chips').getByRole('button', { name: /^Inclus/ }).click();
+    assert.equal(await viscomCard.count(), 0);
+    await page.locator('.shop-card').filter({ hasText: 'Tabouret test' }).waitFor();
+    const priceLine = await page.evaluate(() => window.probe.priceViscom());
+    assert.equal(priceLine?.quantity, 1);
+    assert.equal(priceLine?.total, 130);
+    await page.getByRole('button', { name: /Configuration/ }).first().click();
+  };
   await openScene(24, one.type);
+  await checkShop();
   assert.equal(await page.getByRole('button', { name: 'Visuel Viscom', exact: true }).count(), 0);
   await page.getByRole('button', { name: 'Réserve', exact: true }).click();
   assert.match(await page.locator('.reserve-choice-card.active').innerText(), /Réserve\s+1 m²/);
@@ -123,7 +141,11 @@ try {
     ['color-carpet', 24, 10, 240], ['color-wallFabric', 35, 10, 350], ['color-option-carpet-__carpet-thick__', 24, 22, 528],
   ]);
 
+  await page.waitForFunction(() => window.savedScene?.options?.includedItemQuota?.['test-included-stool'] === 2);
+  assert.equal(await page.evaluate((type) => window.savedScene.options.includedItemQuota[type], viscomType), undefined);
+
   await openScene(25, two.type);
+  await checkShop();
   const viscom = page.locator('[data-option="viscom"]');
   await viscom.getByRole('button', { name: 'Visuel Viscom', exact: true }).click();
   await viscom.getByText('1000 × 1000 mm · PNG, JPG ou PDF', { exact: true }).waitFor();

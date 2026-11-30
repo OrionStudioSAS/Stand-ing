@@ -14,7 +14,7 @@ import { electricalWallClearance, electricalClearanceRect, applyElectricalCleara
 import { prioritizeUnderArchIntersections } from './scenePicking.js';
 import { drawEquippedHeadInformation, equippedHeadMaterialFace, loadEquippedHeadFlag, sceneHeadCountry } from './equippedHeadInformation.js';
 import { drawSignatureHeadInformation, signatureHeadCanvasSize, signatureHeadTopArtworkSlotId } from './signatureHeadInformation.js';
-import { isSiaePackLabel, siaeReserveRuleBands, siaeSurfaceColorRate, siaeViscomMinArea, thickCarpetRate } from './siaeStandOptions.js';
+import { isSiaePackLabel, isSiaeViscomShopType, siaeReserveRuleBands, siaeSurfaceColorRate, siaeViscomAssetType, siaeViscomMinArea, thickCarpetRate } from './siaeStandOptions.js';
 import { signatureFootprintPalette, signatureFootprintSupplementLine } from './signatureFootprint.js';
 import { sceneAdminRequests, sceneQuestions, questionAsRequest } from './sceneRequests.js';
 import React, { Suspense, createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -1287,8 +1287,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const initialPrestigeStand = isPrestigeScene(initialScene);
   // Objects the pack includes, remembered from the first opening (and saved with the scene),
   // so an included stool removed then put back is still free.
+  const offerLabel = sceneOfferLabel(initialScene);
+  const assetPackLabel = offerLabel || initialOptions.includedPack || '';
   const [includedItemQuota] = useState(() => (
-    normalizeIncludedItemQuota(initialOptions.includedItemQuota) || includedItemQuotaFromItems(initialScene.items || [])
+    normalizeIncludedItemQuota(initialOptions.includedItemQuota, assetPackLabel)
+    || normalizeIncludedItemQuota(includedItemQuotaFromItems(initialScene.items || []), assetPackLabel)
   ));
   const initialPrestigeArchVisible = initialPrestigeStand && (initialScene.items || []).some((item) => isPrestigeArchControlItem(item, true) && item?.options?.prestigeHidden !== true);
   const initialPrestigeSignageVisible = initialPrestigeStand && (initialScene.items || []).some((item) => isPrestigeHighSignControlItem(item, true) && item?.options?.prestigeHidden !== true);
@@ -1483,8 +1486,6 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
 
   const area = width * depth;
   const salonLabel = initialScene.salon || clientInfo.event || 'SMCL 2026';
-  const offerLabel = sceneOfferLabel(initialScene);
-  const assetPackLabel = offerLabel || initialOptions.includedPack || '';
   const isSignatureStand = useMemo(() => isSignatureScene(initialScene), [initialScene]);
   const standLabel = initialScene.project_name || clientInfo.project || 'Stand A-14';
   const clientLabel = clientInfo.client || contactDetails.company || 'Aerosys Industries';
@@ -6401,7 +6402,7 @@ function FurnitureStepPanel({ items = [], catalog, pricing, salonLabel, selected
         types.includes(item.type) || item.options?.variantGroupType === entry.type
       ) && !isIncludedSceneItem(item) && shopCartItemVisible(item));
       // Items really in the scene (included ones too), so the stepper can remove an included stool.
-      const matchesEntry = (item) => Boolean(item) && (types.includes(item.type) || item.options?.variantGroupType === entry.type);
+      const matchesEntry = (item) => Boolean(item) && !item.autoSiaeViscom && (types.includes(item.type) || item.options?.variantGroupType === entry.type);
       const matching = items.filter(matchesEntry);
       // Items really in the scene (included ones too), so the stepper can remove an included stool.
       const present = matching.filter(shopCartItemVisible).length;
@@ -6414,11 +6415,12 @@ function FurnitureStepPanel({ items = [], catalog, pricing, salonLabel, selected
       // placed, whichever is higher: a stool whose asset type is not listed in its variant group
       // still counts.
       const includedPlaced = matching.filter(isIncludedSceneItem).length;
-      const included = Math.max(sum(pricing?.includedCounts), includedPlaced) + includedChildren;
+      const included = isSiaeViscomShopType(entry.type, salonLabel)
+        ? 0 : Math.max(sum(pricing?.includedCounts), includedPlaced) + includedChildren;
       map.set(entry.type, { types, included, billable: sum(pricing?.billableCounts), present, placed, lastItem });
     });
     return map;
-  }, [entries, items, pricing]);
+  }, [entries, items, pricing, salonLabel]);
 
   const isIncludedEntry = (entry) => (counts.get(entry.type)?.included || 0) > 0;
   const includedMatches = searchMatches.filter(isIncludedEntry);
@@ -19862,7 +19864,7 @@ function makeSiaeViscomItem(packLabel, width, depth, layout, items = [], options
   const validWall = availableWalls(layout).some((wall) => wall.id === placement?.wall);
   const surface = savedSurface || (!validWall && reserveSurfaces[0]) || null;
   const wall = surface?.id || (validWall ? placement.wall : 'back');
-  const entry = findCatalogEntry(catalogEntries, 'asset-viscom-5mm-1000x1000mm-mr38z5uk');
+  const entry = findCatalogEntry(catalogEntries, siaeViscomAssetType);
   const item = {
     id: 'auto-siae-viscom', type: entry?.type || 'poster', label: 'Visuel Viscom 1000 × 1000 mm',
     modelUrl: entry?.modelUrl,
@@ -20038,12 +20040,12 @@ function partitionHeadSummary(rule, sides = {}) {
   return labels.length ? labels.join(' + ') : 'Aucune';
 }
 
-function normalizeIncludedItemQuota(value) {
+function normalizeIncludedItemQuota(value, packLabel) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const quota = {};
   Object.entries(value).forEach(([type, count]) => {
     const number = Math.floor(Number(count));
-    if (type && number > 0) quota[type] = number;
+    if (type && number > 0 && !isSiaeViscomShopType(type, packLabel)) quota[type] = number;
   });
   return quota;
 }
@@ -20058,14 +20060,17 @@ function includedItemQuotaFromItems(items = []) {
 }
 
 function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuota = null, colorSelections = [], technicalFloor = null, wallCovers = {}, wallCoverSurfaces = [], ledRailsEnabled = true, expectedLedSpotCount = 0, includedLedSpotCount = null }) {
-  const safeItems = (items || []).filter(Boolean);
+  // The surface-based Viscom is managed in step 2, not a free unit from the shop.
+  const safeItems = (items || []).filter((item) => item && !item.autoSiaeViscom);
   const insureAllFurniture = isSignatureScene(scene);
   const basePrice = 0;
-  const baseItems = sceneBaseItems(scene);
+  const packLabel = salonLabel || scene?.offer;
+  const shopViscom = (item) => isSiaeViscomShopType(item.type, packLabel);
+  const baseItems = sceneBaseItems(scene).filter((item) => !shopViscom(item));
   const baseItemsConfigured = sceneHasBaseItems(scene);
   const includedSceneCounts = isSignatureScene(scene)
     ? countSceneItems(safeItems.filter((item) => item.autoMeterCover || item.autoLedRail || item.dimensions?.autoLedRail))
-    : countSceneItems(safeItems.filter(isIncludedSceneItem));
+    : countSceneItems(safeItems.filter((item) => !shopViscom(item) && isIncludedSceneItem(item)));
   const baseItemCounts = baseItemsToCountMap(baseItems);
   const includedCounts = baseItemsConfigured
     ? mergeIncludedCountMaps(includedSceneCounts, baseItemCounts)
@@ -20078,7 +20083,7 @@ function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuot
   });
   // Pack objects stay included after being removed and put back (quota saved with the scene).
   if (!isSignatureScene(scene)) {
-    const quota = normalizeIncludedItemQuota(includedQuota || scene?.options?.includedItemQuota || scene?.source_payload?.options?.includedItemQuota);
+    const quota = normalizeIncludedItemQuota(includedQuota || scene?.options?.includedItemQuota || scene?.source_payload?.options?.includedItemQuota, packLabel);
     Object.entries(quota || {}).forEach(([type, count]) => {
       includedCounts.set(type, Math.max(includedCounts.get(type) || 0, count));
     });
