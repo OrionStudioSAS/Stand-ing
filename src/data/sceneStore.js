@@ -217,6 +217,13 @@ function applyPresetDefaultColorOptions(row) {
     }
   }
   sourcePayload.options = sceneLightingOptions(row, sourcePayload.options || {}, presetAutoSpotsRule);
+  const presetQuota = presetIncludedItemQuota(row.stand_presets?.stand_preset_items);
+  if (presetQuota) {
+    sourcePayload.options = {
+      ...sourcePayload.options,
+      includedItemQuota: mergeIncludedItemQuota(sourcePayload.options.includedItemQuota, presetQuota),
+    };
+  }
   if ((!presetDefaults || typeof presetDefaults !== 'object') && !presetAutoSpotsRule) return sourcePayload;
 
   const currentOptions = { ...(sourcePayload.options || {}) };
@@ -231,6 +238,28 @@ function applyPresetDefaultColorOptions(row) {
   sourcePayload.options = nextOptions;
 
   return sourcePayload;
+}
+
+// Objects the pack template includes (e.g. 4 stools). The quota saved with a scene was taken
+// from the objects present when it was first opened, so it can be lower than the pack: never
+// give less than the template.
+function presetIncludedItemQuota(rows) {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const quota = {};
+  rows.forEach((row) => {
+    const type = row?.type || row?.config?.type;
+    if (!type || row.included === false || row.config?.autoMeterCover) return;
+    quota[type] = (quota[type] || 0) + 1;
+  });
+  return Object.keys(quota).length ? quota : null;
+}
+
+function mergeIncludedItemQuota(current, preset) {
+  const merged = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {};
+  Object.entries(preset).forEach(([type, count]) => {
+    merged[type] = Math.max(Math.floor(Number(merged[type]) || 0), count);
+  });
+  return merged;
 }
 
 function mergePresetDefaultsIntoDraftOptions(currentOptions = {}, presetDefaults = null) {
@@ -268,7 +297,7 @@ export async function listScenes(filters = {}) {
 
   let query = supabase
     .from('scenes')
-    .select('*, scene_items(*), scene_files(*), stand_presets(base_config), salon_offers(metadata)')
+    .select('*, scene_items(*), scene_files(*), stand_presets(base_config, stand_preset_items(type, included, config)), salon_offers(metadata)')
     .order('created_at', { ascending: false });
 
   if (filters.offer) query = query.ilike('offer', `%${filters.offer}%`);
@@ -287,7 +316,7 @@ export async function listScenesForSalonDebit() {
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await supabase
       .from('scenes')
-      .select('*, scene_items(*), stand_presets(base_config), salon_offers(metadata)')
+      .select('*, scene_items(*), stand_presets(base_config, stand_preset_items(type, included, config)), salon_offers(metadata)')
       .order('id', { ascending: true })
       .range(offset, offset + pageSize - 1);
     if (error) throw error;
@@ -305,7 +334,7 @@ export async function getSceneByToken(token) {
 
   const { data, error } = await supabase
     .from('scenes')
-    .select('*, scene_items(*), scene_files(*), stand_presets(base_config), salon_offers(metadata)')
+    .select('*, scene_items(*), scene_files(*), stand_presets(base_config, stand_preset_items(type, included, config)), salon_offers(metadata)')
     .eq('share_token', token)
     .maybeSingle();
 
@@ -768,7 +797,7 @@ export async function setSceneExhibitorReadOnly(scene, locked) {
     .from('scenes')
     .update({ source_payload: sourcePayload, updated_at: new Date().toISOString() })
     .eq('id', scene.id)
-    .select('*, scene_items(*), scene_files(*), stand_presets(base_config), salon_offers(metadata)')
+    .select('*, scene_items(*), scene_files(*), stand_presets(base_config, stand_preset_items(type, included, config)), salon_offers(metadata)')
     .single();
 
   if (error) throw error;
