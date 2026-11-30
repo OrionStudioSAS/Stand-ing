@@ -8486,10 +8486,24 @@ function itemCartLabel(item) {
   return item?.label || item?.type || 'Objet';
 }
 
+// Objects of one type in inclusion order: the pack's own objects first, then the others.
+// The first N (pack quota) are included; the rest are billed. So an object the exhibitor added
+// is never counted as included while a pack object of the same type is billed instead.
+function itemsInInclusionOrder(items = [], type = '') {
+  const typeItems = (items || []).filter((item) => item && item.type === type);
+  return [...typeItems.filter(isIncludedSceneItem), ...typeItems.filter((item) => !isIncludedSceneItem(item))];
+}
+
+function isItemCoveredByQuota(item, items = [], includedCounts = new Map()) {
+  const includedCount = includedCounts.get(item?.type) || 0;
+  if (!includedCount) return false;
+  const index = itemsInInclusionOrder(items, item.type).findIndex((candidate) => candidate.id === item.id);
+  return index >= 0 && index < includedCount;
+}
+
 function cartItemPrice(item, entry, salonLabel, pricing = null, allItems = [], catalogEntries = []) {
   if (pricing?.includedCounts instanceof Map) {
-    const index = allItems.filter((candidate) => candidate.type === item.type).findIndex((candidate) => candidate.id === item.id);
-    const included = index >= 0 && index < (pricing.includedCounts.get(item.type) || 0);
+    const included = isItemCoveredByQuota(item, allItems, pricing.includedCounts);
     // Same catalogue lookup as calculateScenePricing, so each row matches the billed line.
     const pricingEntry = findCatalogEntry(catalogEntries, item.type);
     const base = included ? 0 : cartItemBasePrice(item, pricingEntry, salonLabel, catalogEntries) + textureSlotColorSupplement(item);
@@ -8508,11 +8522,14 @@ function cartItemPrice(item, entry, salonLabel, pricing = null, allItems = [], c
 
 function cartItemBasePrice(item, entry, salonLabel, catalogEntries = []) {
   const storedPrice = Number(item.options?.billableUnitPrice);
-  // A variant saved at 0 € because its pack had no price is billed at the shop price.
-  if (Number.isFinite(storedPrice) && (storedPrice > 0 || !item.options?.variantGroupType)) return storedPrice;
-  if (Number.isFinite(storedPrice) && entry) return variantUnitPrice(entry, salonLabel);
+  if (Number.isFinite(storedPrice) && storedPrice > 0) return storedPrice;
+  // Any shop object saved at 0 € (e.g. added before its pack price was set) is billed at the
+  // current shop price; automatic structure items keep their own pricing.
+  const shopObject = shopCartItemVisible(item) && entry;
+  if (Number.isFinite(storedPrice)) return shopObject ? variantUnitPrice(entry, salonLabel) : storedPrice;
   const rawPrice = Number(item.options?.unitPrice ?? assetUnitPrice(entry, salonLabel) ?? 0);
-  return Math.max(0, rawPrice - globalSharedOptionTotal(item, catalogEntries));
+  const price = rawPrice > 0 || !shopObject ? rawPrice : variantUnitPrice(entry, salonLabel);
+  return Math.max(0, price - globalSharedOptionTotal(item, catalogEntries));
 }
 function globalSharedOptionTotal(item = {}, catalogEntries = []) {
   return selectedGlobalSharedOptionsForItem(item, catalogEntries).reduce((sum, option) => sum + Number(option.price || 0), 0);
@@ -9291,12 +9308,8 @@ function buildValidationSectionRows({
   // Included = flagged by the pack, or covered by the pack quota (e.g. a stool removed then put back
   // from the shop is free but has no "included" flag): billing takes the first N objects of a type,
   // so those must show here, otherwise they appear nowhere (no supplement line either).
-  const coveredByQuota = (item) => {
-    const includedCount = includedCounts.get(item.type) || 0;
-    if (!includedCount) return false;
-    return safeItems.filter((candidate) => candidate.type === item.type).findIndex((candidate) => candidate.id === item.id) < includedCount;
-  };
-  safeItems.filter(shopCartItemVisible).filter((item) => !isSignatureStand && (isIncludedSceneItem(item) || coveredByQuota(item))).forEach((item) => {
+  // Same split as billing: the first N objects in inclusion order are included, the rest have a priced line.
+  safeItems.filter(shopCartItemVisible).filter((item) => !isSignatureStand && isItemCoveredByQuota(item, safeItems, includedCounts)).forEach((item) => {
     const entry = findCatalogEntry(catalog, item.type) || item;
     const section = validationCategoryFromEntry(entry, item);
     const mergedCounterSizeLine = isWoodReceptionDeskItem(item) ? counterSizeSupplementByItemId.get(item.id) : null;
@@ -9323,7 +9336,7 @@ function buildValidationSectionRows({
       if (renderedSupplementLineKeys.has(supplementLineKey(line))) return;
       const associatedItem = line.optionForItemId ? safeItems.find((item) => item.id === line.optionForItemId) : null;
       const includedCount = includedCounts.get(line.type) || 0;
-      const billableItems = associatedItem ? [associatedItem] : safeItems.filter((i) => i.type === line.type).slice(includedCount);
+      const billableItems = associatedItem ? [associatedItem] : itemsInInclusionOrder(safeItems, line.type).slice(includedCount);
       const firstItem = billableItems[0] || associatedItem || null;
       const entry = firstItem ? (findCatalogEntry(catalog, firstItem.type) || firstItem) : findCatalogEntry(catalog, line.assetType || line.type);
       const removable = !associatedItem ? billableItems.find((item) => canDeleteSceneItem(item, isAdminViewer)) : null;
@@ -20067,8 +20080,7 @@ function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuot
       return;
     }
     const entry = findCatalogEntry(catalog, type);
-    const typeItems = safeItems.filter((item) => item.type === type);
-    const billableItems = typeItems.slice(includedCount);
+    const billableItems = itemsInInclusionOrder(safeItems, type).slice(includedCount);
     const itemPrices = billableItems.map((item) => cartItemBasePrice(item, entry, salonLabel, catalog) + textureSlotColorSupplement(item));
     const lineTotal = itemPrices.reduce((sum, price) => sum + price, 0);
     const unitPrice = billableCount ? roundCurrency(lineTotal / billableCount) : assetUnitPrice(entry, salonLabel);
