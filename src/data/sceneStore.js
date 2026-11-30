@@ -217,11 +217,13 @@ function applyPresetDefaultColorOptions(row) {
     }
   }
   sourcePayload.options = sceneLightingOptions(row, sourcePayload.options || {}, presetAutoSpotsRule);
-  const presetQuota = presetIncludedItemQuota(row.stand_presets?.stand_preset_items);
-  if (presetQuota) {
+  // The base scene (BO) is the reference for included objects: an object removed from it is no
+  // longer included, even if the quota saved with the scene still remembers it.
+  const presetItems = row.stand_presets?.stand_preset_items;
+  if (Array.isArray(presetItems)) {
     sourcePayload.options = {
       ...sourcePayload.options,
-      includedItemQuota: mergeIncludedItemQuota(sourcePayload.options.includedItemQuota, presetQuota),
+      includedItemQuota: presetIncludedItemQuota(presetItems) || {},
     };
   }
   if ((!presetDefaults || typeof presetDefaults !== 'object') && !presetAutoSpotsRule) return sourcePayload;
@@ -240,9 +242,9 @@ function applyPresetDefaultColorOptions(row) {
   return sourcePayload;
 }
 
-// Objects the pack template includes (e.g. 4 stools). The quota saved with a scene was taken
-// from the objects present when it was first opened, so it can be lower than the pack: never
-// give less than the template.
+// Objects the pack template includes (e.g. 4 stools). It replaces the quota saved with a scene,
+// which was taken from the objects present when it was first opened: it could be lower than the
+// pack, or still hold an object removed from the base scene since.
 function presetIncludedItemQuota(rows) {
   if (!Array.isArray(rows) || !rows.length) return null;
   const quota = {};
@@ -252,14 +254,6 @@ function presetIncludedItemQuota(rows) {
     quota[type] = (quota[type] || 0) + 1;
   });
   return Object.keys(quota).length ? quota : null;
-}
-
-function mergeIncludedItemQuota(current, preset) {
-  const merged = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {};
-  Object.entries(preset).forEach(([type, count]) => {
-    merged[type] = Math.max(Math.floor(Number(merged[type]) || 0), count);
-  });
-  return merged;
 }
 
 function mergePresetDefaultsIntoDraftOptions(currentOptions = {}, presetDefaults = null) {
