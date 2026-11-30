@@ -6546,7 +6546,11 @@ function MarketplaceCard({ entry, salonLabel, catalog, readOnly, includedCount =
   // Always "Ajouter", even when a configurator opens first: one simple verb in the shop.
   const actionLabel = t('shop_add');
   const added = billableCount > 0;
-  const inScene = Math.max(presentCount, billableCount);
+  // Included objects placed automatically (partition heads) or inside a group (coat hook and
+  // electrical box of the storage room) are on the stand too: show their count, not "Ajouter".
+  const inScene = Math.max(presentCount, billableCount, includedCount > 0 ? placedCount : 0);
+  // Only top-level visible objects can be removed from the shop; automatic/grouped ones cannot.
+  const canRemoveOne = Math.max(presentCount, billableCount) > 0;
   const [pulse, setPulse] = useState(false);
   const previousCount = useRef(billableCount);
   useEffect(() => {
@@ -6591,7 +6595,7 @@ function MarketplaceCard({ entry, salonLabel, catalog, readOnly, includedCount =
       </button>
       {inScene > 0 && (
         <div className="shop-stepper" role="group" aria-label={label}>
-          <button type="button" disabled={readOnly} onClick={onRemoveOne} aria-label={t('shop_remove_one', { label })}>
+          <button type="button" disabled={readOnly || !canRemoveOne} onClick={onRemoveOne} aria-label={t('shop_remove_one', { label })}>
             {inScene === 1 ? <Trash2 size={13} /> : <Minus size={14} />}
           </button>
           <span aria-live="off">{inScene}</span>
