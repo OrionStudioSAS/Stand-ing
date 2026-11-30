@@ -9083,6 +9083,8 @@ function buildValidationSectionRows({
       onOpen: sourceItem ? () => onOpenItem?.(sourceItem) : null,
       option: !isCounterLogo && Boolean(associatedItem || String(line.type || '').startsWith('global-option-')),
       discount: Number(line.total || 0) < 0,
+      // Several billed objects of one type share one line: show "× 2" next to the line total.
+      quantity: !associatedItem && !isManual && billableItems.length > 1 ? billableItems.length : undefined,
     };
   };
   const pushAssociatedOptionRows = (parentItem, parentEntry, parentSection) => {
