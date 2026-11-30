@@ -63,6 +63,13 @@ export function addPartitionHeadGlow(root, item) {
   const toRoot = root.matrixWorld.clone().invert();
   const box = new Box3();
   const meshBox = new Box3();
+  // Whole model, in the root's space: the halo must not spill past it (through the partition).
+  const modelBox = new Box3();
+  root.traverse((child) => {
+    if (!child.isMesh || child.userData.partitionHeadGlow) return;
+    child.geometry.computeBoundingBox();
+    modelBox.union(meshBox.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld).applyMatrix4(toRoot));
+  });
   root.traverse((child) => {
     if (!child.isMesh || child.userData.partitionHeadGlow) return;
     const materials = Array.isArray(child.material) ? child.material : [child.material];
@@ -97,8 +104,10 @@ export function addPartitionHeadGlow(root, item) {
   halo.name = 'partition-head-glow';
   halo.userData.partitionHeadGlow = true;
   // Two crossed planes along the strip, so the halo reads from the aisle and from the side.
+  // Each plane is cut at the model's edges: the strip sits against the partition, and a halo
+  // running past the model would cross the partition and show on its back face.
   [0, Math.PI / 2].forEach((turn) => {
-    const plane = new Mesh(new PlaneGeometry(spread * 2, length * 1.04), material);
+    const plane = new Mesh(clippedGlowGeometry(spread, length * 1.04, long === 1 ? (turn === 0 ? 0 : 2) : -1, center, modelBox), material);
     plane.userData.partitionHeadGlow = true;
     plane.renderOrder = 8;
     plane.raycast = () => {};
@@ -110,6 +119,29 @@ export function addPartitionHeadGlow(root, item) {
   if (long === 2) halo.rotation.x = Math.PI / 2;
   halo.position.copy(center);
   root.add(halo);
+}
+
+// Plane of width 2 × spread centred on the strip, trimmed to [min, max] of the model along its
+// width axis (x or z, for a vertical strip). UVs follow the trim, so the glow gradient keeps its place.
+function clippedGlowGeometry(spread, height, axis, center, modelBox) {
+  const geometry = new PlaneGeometry(spread * 2, height);
+  if (axis < 0 || modelBox.isEmpty()) return geometry;
+  const key = axis === 0 ? 'x' : 'z';
+  const sign = axis === 0 ? 1 : -1; // a plane turned a quarter around Y maps its +x to -z
+  const low = Math.max(-spread, sign > 0 ? modelBox.min[key] - center[key] : center[key] - modelBox.max[key]);
+  const high = Math.min(spread, sign > 0 ? modelBox.max[key] - center[key] : center[key] - modelBox.min[key]);
+  if (high - low <= 0) return geometry;
+  const position = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  for (let index = 0; index < position.count; index += 1) {
+    const x = position.getX(index) < 0 ? low : high;
+    position.setX(index, x);
+    uv.setX(index, (x + spread) / (spread * 2));
+  }
+  position.needsUpdate = true;
+  uv.needsUpdate = true;
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
 function stripMaterial(material) {
