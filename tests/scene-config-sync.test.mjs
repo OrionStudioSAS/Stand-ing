@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { hasMondaySceneMapping, planMondaySceneUpdates } from '../supabase/functions/scene-config-sync/columnMapping.mjs';
 
 const source = readFileSync(new URL('../supabase/functions/scene-config-sync/index.ts', import.meta.url), 'utf8');
 
@@ -18,7 +19,7 @@ function loadFunction(api, name) {
 }
 
 function colorRuntime(fetch = async () => { throw new Error('Unexpected Monday call'); }) {
-  const api = vm.createContext({ fetch });
+  const api = vm.createContext({ fetch, hasMondaySceneMapping, planMondaySceneUpdates });
   const code = source.replace(/^import .*\n/gm, '').replace(/^Deno\.serve\(.*\n/m, '');
   vm.runInContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText, api);
   return api;
@@ -102,14 +103,14 @@ test('carpet, cotton and counter colours also match before their default fallbac
 });
 
 test('Confort and Prestige send the matched footprint label to the proper Monday column', async () => {
-  for (const [offer, id, title] of [['Confort', 'empreinte5', 'EMPREINTE'], ['Prestige', 'color_mm7dea15', 'EMPREINTE 2']]) {
+  for (const [offer, boardId, id, title] of [['Confort', '18395911999', 'empreinte5', 'EMPREINTE'], ['Prestige', '18395912050', 'color_mm7dea15', 'EMPREINTE 2']]) {
     const requests = [];
     const api = colorRuntime(async (_url, options) => {
       requests.push(JSON.parse(options.body));
       return { ok: true, json: async () => ({ data: { change_column_value: { id: 'test-item' } } }) };
     });
     const columns = [statusColumn(id, title, ['Personnalisé', 'NON', 'ORANGE REWIND - 0450'])];
-    const tasks = api.updates({ offer, source_payload: { options: { carpetFootprintColorName: 'Orange', carpetFootprintColorCode: '0450' } } }, columns, 'test-token', 'test-board', 'test-item');
+    const tasks = api.updates({ offer, source_payload: { options: { carpetFootprintColorName: 'Orange', carpetFootprintColorCode: '0450' } } }, columns, 'test-token', boardId, 'test-item');
     await Promise.all(tasks.map((task) => task.promise));
     assert.equal(requests.length, 1);
     assert.equal(requests[0].variables.columnId, id);
@@ -156,7 +157,7 @@ test('other boards retain their original counter logo columns', async () => {
     });
     const column = statusColumn('original-sign', title, ['NON', 'OUI - FICHIER OK']);
     const scene = { offer: 'Confort', scene_items: [{ label: 'Banque accueil', config: { options: { binary3ImageUrl: 'https://example.test/logo.png' } } }] };
-    const tasks = api.updates(scene, [column], 'test-token', '18395911999', 'test-item');
+    const tasks = api.updates(scene, [column], 'test-token', 'other-board', 'test-item');
     await Promise.all(tasks.map((task) => task.promise));
     assert.equal(requests.length, 1);
     assert.equal(requests[0].variables.columnId, 'original-sign');

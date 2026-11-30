@@ -1285,6 +1285,8 @@ function technicalItemVisuals(item = {}, entry = {}) {
       role: technicalVisualRole(item, entry), status: technicalVisualStatus(item.options?.posterVisualPending, item.options?.posterImageUrl || item.options?.posterImageName, item.options?.posterImageName), imageUrl: validTechnicalImageUrl(item.options?.posterImageUrl),
     });
   }
+  // The included Viscom mirrors its artwork into a texture slot for the 3D model.
+  if (item.autoSiaeViscom) return visuals;
   textureSlots.forEach((slot) => {
     if (slot.id === signatureHeadTopArtworkSlotId) return;
     const value = item.options?.textureSlotValues?.[slot.id] || {};

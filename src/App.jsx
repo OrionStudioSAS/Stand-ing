@@ -1403,6 +1403,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     right: hasOwn(initialOptions, 'partitionHeadRightEnabled') ? Boolean(initialOptions.partitionHeadRightEnabled) : null,
   });
   const [partitionHeadVisuals, setPartitionHeadVisuals] = useState(() => normalizePartitionHeadVisuals(initialOptions.partitionHeadVisuals || {}));
+  const [siaeViscomEnabled, setSiaeViscomEnabled] = useState(initialOptions.siaeViscomEnabled !== false);
   const [siaeViscomVisual, setSiaeViscomVisual] = useState(initialOptions.siaeViscomVisual || {});
   const [siaeViscomPlacement, setSiaeViscomPlacement] = useState(initialOptions.siaeViscomPlacement || null);
   const [siaeViscomUpload, setSiaeViscomUpload] = useState({});
@@ -1619,8 +1620,8 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     [activeReserveRuleConfig, effectiveReserveOptionType, availableCatalog, width, depth, layout, assetPackLabel, reserveOptions, reserveItemOverrides, genericCarpetFootprintEnabled],
   );
   const siaeViscom = useMemo(() => makeSiaeViscomItem(assetPackLabel, width, depth, layout,
-    [...automaticReserveItems, ...manualHydratedItems], siaeViscomVisual, siaeViscomPlacement),
-  [assetPackLabel, width, depth, layout, automaticReserveItems, manualHydratedItems, siaeViscomVisual, siaeViscomPlacement]);
+    [...automaticReserveItems, ...manualHydratedItems], siaeViscomVisual, siaeViscomPlacement, availableCatalog),
+  [assetPackLabel, width, depth, layout, automaticReserveItems, manualHydratedItems, siaeViscomVisual, siaeViscomPlacement, availableCatalog]);
   const automaticPartitionHeadItems = useMemo(
     () => makeAutomaticPartitionHeadItems(activePartitionHeadRuleConfig, effectivePartitionHeadSides, availableCatalog, width, depth, layout, assetPackLabel)
       .map((item) => applyPartitionHeadVisualOptions(item, partitionHeadVisuals)),
@@ -1705,15 +1706,15 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     [layout, width, depth, manualVisibleItems, automaticReserveItems, automaticPartitionHeadItems],
   );
   const sceneItems = useMemo(() => resolveSpotWallAttachments(
-    applyElectricalClearance([...manualHydratedItems, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems, ...(siaeViscom ? [siaeViscom] : [])], width, depth, layout),
+    applyElectricalClearance([...manualHydratedItems, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems, ...(siaeViscom && siaeViscomEnabled ? [siaeViscom] : [])], width, depth, layout),
     width, depth, layout,
     { isIgnored: (item) => isHiddenIncludedCounterItem(item) || prestigeBaseHidden(item) || (isSignatureStand && isSignatureArchItem(item) && !signatureArchFitsDepth(item, depth)) },
-  ), [manualHydratedItems, automaticReserveItems, automaticMeterCoverItems, automaticPartitionHeadItems, automaticLedItems, automaticSpotItems, siaeViscom, width, depth, layout, prestigeArchEnabled, prestigeSignageEnabled, isPrestigeStand, isSignatureStand]);
+  ), [manualHydratedItems, automaticReserveItems, automaticMeterCoverItems, automaticPartitionHeadItems, automaticLedItems, automaticSpotItems, siaeViscom, siaeViscomEnabled, width, depth, layout, prestigeArchEnabled, prestigeSignageEnabled, isPrestigeStand, isSignatureStand]);
   const visibleSceneItems = useMemo(() => sceneItems.filter((item) => !isHiddenIncludedCounterItem(item) && !prestigeBaseHidden(item)
     && (!isSignatureStand || !isSignatureArchItem(item) || signatureArchFitsDepth(item, depth))), [sceneItems, prestigeArchEnabled, prestigeSignageEnabled, isPrestigeStand, isSignatureStand, depth]);
   const displayedSceneItems = useMemo(() => (archVisualUpload.previewUrl || siaeViscomUpload.previewUrl) ? visibleSceneItems.map((item) =>
     item.autoSiaeViscom && siaeViscomUpload.previewUrl ? {
-      ...item, options: { ...item.options, posterImageUrl: siaeViscomUpload.previewUrl, posterImageFraming: defaultImageFraming },
+      ...item, options: siaeViscomArtworkOptions(item, { ...item.options, posterImageUrl: siaeViscomUpload.previewUrl, posterImageFraming: defaultImageFraming }),
     } : item.id === archVisualUpload.itemId ? {
       ...item, options: { ...item.options, ...textureSlotPatch(item, archVisualUpload.slot, archUploadPreview(archVisualUpload)) },
     } : item) : visibleSceneItems, [visibleSceneItems, archVisualUpload, siaeViscomUpload]);
@@ -1956,6 +1957,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       partitionHeadRightEnabled: effectivePartitionHeadSides.right,
       partitionHeadCompany,
       partitionHeadVisuals,
+      siaeViscomEnabled,
       siaeViscomVisual,
       siaeViscomPlacement,
       prestigeArchEnabled,
@@ -2041,7 +2043,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [width, depth, height, layout, manualHydratedItems, clientInfo, contactDetails, selectedCarpetColor, selectedCarpetFootprintColor, genericCarpetFootprintEnabled, selectedWallFabricColor, selectedReserveWallFabricColor, wallCovers, technicalFloorType, effectiveTechnicalFloorTrimType, selectedTechnicalFloor, technicalFloorRampX, technicalFloorRamps, carpetFootprintEnabled, language, ledRailsEnabled, ledSpotCount, ledRailOverrides, reserveItemOverrides, reserveOptions, signatureMeterCoverType, effectiveReserveOptionType, effectivePartitionHeadSides, partitionHeadCompany, partitionHeadVisuals, siaeViscomVisual, siaeViscomPlacement, prestigeArchEnabled, prestigeArchTvEnabled, prestigeSignageEnabled, specialRequest, specialRequestTags, saveState, readOnly, objectBankLoaded, sceneSaveError?.stale, confirmState.loading]);
+  }, [width, depth, height, layout, manualHydratedItems, clientInfo, contactDetails, selectedCarpetColor, selectedCarpetFootprintColor, genericCarpetFootprintEnabled, selectedWallFabricColor, selectedReserveWallFabricColor, wallCovers, technicalFloorType, effectiveTechnicalFloorTrimType, selectedTechnicalFloor, technicalFloorRampX, technicalFloorRamps, carpetFootprintEnabled, language, ledRailsEnabled, ledSpotCount, ledRailOverrides, reserveItemOverrides, reserveOptions, signatureMeterCoverType, effectiveReserveOptionType, effectivePartitionHeadSides, partitionHeadCompany, partitionHeadVisuals, siaeViscomEnabled, siaeViscomVisual, siaeViscomPlacement, prestigeArchEnabled, prestigeArchTvEnabled, prestigeSignageEnabled, specialRequest, specialRequestTags, saveState, readOnly, objectBankLoaded, sceneSaveError?.stale, confirmState.loading]);
 
   useEffect(() => {
     listObjectBank()
@@ -2332,7 +2334,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   };
 
   const uploadSiaeViscomVisual = async (file) => {
-    if (readOnly || confirming.current || pendingSiaeViscomUpload.current || !siaeViscom || !file) return;
+    if (readOnly || confirming.current || pendingSiaeViscomUpload.current || !siaeViscomEnabled || !siaeViscom || !file) return;
     pendingSiaeViscomUpload.current = true;
     setSiaeViscomUpload({ uploading: true, fileName: file.name });
     try {
@@ -3398,6 +3400,12 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
             partitionHeadVisuals={partitionHeadVisuals}
             partitionHeadUploadState={itemOptionState}
             siaeViscom={siaeViscom}
+            siaeViscomEnabled={siaeViscomEnabled}
+            onSiaeViscomToggle={(enabled) => {
+              if (readOnly || confirming.current || pendingSiaeViscomUpload.current) return;
+              setSiaeViscomEnabled(enabled);
+              if (!enabled && selectedId === siaeViscom?.id) setSelectedId(null);
+            }}
             siaeViscomUpload={siaeViscomUpload}
             onSiaeViscomImage={uploadSiaeViscomVisual}
             onSiaeViscomReset={() => !readOnly && setSiaeViscomVisual({})}
@@ -5853,6 +5861,8 @@ function OptionsStepPanel({
   wallCoverIncludedMl = 0,
   wallFabricArea = 0,
   siaeViscom = null,
+  siaeViscomEnabled = true,
+  onSiaeViscomToggle,
   siaeViscomUpload = {},
   onSiaeViscomImage,
   onSiaeViscomReset,
@@ -6113,8 +6123,10 @@ function OptionsStepPanel({
         <OptionAccordion {...accordionScrollProps('viscom')} title={t('option_siae_viscom')}
           icon={<FileImage size={20} />} open={openOptions.viscom} onToggle={() => toggleOption('viscom')}>
           <div className="partition-head-panel partition-head-panel-v2">
-            <PartitionHeadVisualUpload
-              row={{ visualLabel: t('option_siae_viscom'), badge: t('color_included'), uploadSubtitle: t('siae_viscom_format') }}
+            <ToggleOption active={siaeViscomEnabled} label={t('siae_viscom_enabled')} price={t('color_included')}
+              onChange={onSiaeViscomToggle} disabled={readOnly || siaeViscomUpload.uploading} />
+            {siaeViscomEnabled && <PartitionHeadVisualUpload
+              row={{ visualLabel: t('option_siae_viscom'), uploadSubtitle: t('siae_viscom_format') }}
               visual={{
                 headMainImageUrl: siaeViscomUpload.previewUrl || siaeViscom.options?.posterImageUrl,
                 headMainImageName: siaeViscomUpload.fileName || siaeViscom.options?.posterImageName,
@@ -6126,7 +6138,7 @@ function OptionsStepPanel({
               onImage={onSiaeViscomImage}
               onReset={onSiaeViscomReset}
               onFramingChange={onSiaeViscomFraming}
-            />
+            />}
             {siaeViscomUpload.error && <small role="alert" className="partition-head-upload-error">{tr(siaeViscomUpload.error)}</small>}
           </div>
         </OptionAccordion>
@@ -17874,8 +17886,9 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
   const autoSpotsRule = options.autoSpotsRule || null;
   const automaticReserveItems = makeAutomaticReserveItems(reserveRule, reserveOption, catalogEntries, width, depth, layout, packLabel, options.reserveOptions || {})
     .map((item) => applyReserveItemOverride(item, options.reserveItemOverrides || {}, width, depth, layout, options.carpetFootprintEnabled !== false));
-  const siaeViscom = makeSiaeViscomItem(packLabel, width, depth, layout, [...automaticReserveItems, ...manualItems],
-    options.siaeViscomVisual, options.siaeViscomPlacement);
+  const siaeViscom = options.siaeViscomEnabled === false ? null
+    : makeSiaeViscomItem(packLabel, width, depth, layout, [...automaticReserveItems, ...manualItems],
+      options.siaeViscomVisual, options.siaeViscomPlacement, catalogEntries);
   const ledItems = options.ledRailsEnabled === false
     ? []
     : hasAutoSpotsRule(autoSpotsRule)
@@ -19743,7 +19756,21 @@ function makeAutomaticReserveItems(rule, selectedOptionType, catalogEntries = []
   return applyElectricalClearance([item], width, depth, layout);
 }
 
-function makeSiaeViscomItem(packLabel, width, depth, layout, items = [], options = {}, placement = null) {
+function siaeViscomArtworkOptions(item, visual = {}) {
+  const options = { ...visual, unitPrice: 0 };
+  const slot = firstImageTextureSlot(item);
+  if (!slot || !visual.posterImageUrl) return options;
+  return {
+    ...options,
+    ...textureSlotPatch({ options }, slot, {
+      imageUrl: visual.posterImageUrl,
+      imageName: visual.posterImageName,
+      ...normalizeImageFraming(visual.posterImageFraming),
+    }),
+  };
+}
+
+function makeSiaeViscomItem(packLabel, width, depth, layout, items = [], options = {}, placement = null, catalogEntries = []) {
   if (!isSiaePackLabel(packLabel) || width * depth < siaeViscomMinArea) return null;
   const reserves = items.filter(isReserveSceneItem);
   const reserveSurfaces = objectWallSurfaces(reserves).filter((surface) => surface.length >= .999);
@@ -19754,15 +19781,20 @@ function makeSiaeViscomItem(packLabel, width, depth, layout, items = [], options
   const validWall = availableWalls(layout).some((wall) => wall.id === placement?.wall);
   const surface = savedSurface || (!validWall && reserveSurfaces[0]) || null;
   const wall = surface?.id || (validWall ? placement.wall : 'back');
+  const entry = findCatalogEntry(catalogEntries, 'asset-viscom-5mm-1000x1000mm-mr38z5uk');
   const item = {
-    id: 'auto-siae-viscom', type: 'poster', label: 'Visuel Viscom 1000 × 1000 mm',
+    id: 'auto-siae-viscom', type: entry?.type || 'poster', label: 'Visuel Viscom 1000 × 1000 mm',
+    modelUrl: entry?.modelUrl,
+    modelSize: entry?.modelSize,
+    materialUrl: entry?.materialUrl,
+    dimensions: entry?.dimensions,
+    isWallItem: true,
     autoSiaeViscom: true, included: true, priceMode: 'included', deleteLocked: true, rotationLocked: true,
     wall, wallSurface: serializeObjectWallSurface(surface), wallSide: surface
       ? safeObjectWallSide(surface, Number(placement?.x || surface.centerAxis), placement?.wallSide) : null,
-    options: { ...options, unitPrice: 0 },
     x: savedSurface || validWall ? Number(placement.x || 0) : Number(surface?.centerAxis || 0),
   };
-  return { ...item, x: posterSurfaceRegion(item, items, width, depth).center };
+  return { ...item, options: siaeViscomArtworkOptions(item, options), x: posterSurfaceRegion(item, items, width, depth).center };
 }
 
 function scenePartitionHeadRules(scene = {}) {
@@ -21707,7 +21739,7 @@ function isTelevisionItem(item = {}) {
 }
 
 function isCenterAnchoredWallModel(item = {}) {
-  return isTelevisionItem(item) || isWallTopSnapItem(item);
+  return Boolean(item?.autoSiaeViscom) || isTelevisionItem(item) || isWallTopSnapItem(item);
 }
 
 function assetPlacementMode(assetOrEntry = {}) {
@@ -23359,7 +23391,7 @@ function screenWorldPosition(item, width, depth, items = []) {
 
 function wallItemCenterY(item) {
   if (isTelevisionItem(item)) return screenCenterHeight;
-  if (isPosterItem(item)) return screenCenterHeight;
+  if (item.autoSiaeViscom || isPosterItem(item)) return screenCenterHeight;
   if (isLedRailEntry(item)) return ledRailCenterY(item);
   if (isPartitionHeadItem(item)) return 0;
   if (isWallTopSnapItem(item)) {
@@ -23393,7 +23425,7 @@ function wallMountedNormalOffset(item, objectSurface = false) {
     return wallFaceOffset + gap - Number(bounds.minZ || 0);
   }
   const depth = Number(itemGroupSize(item)?.depth || item?.wallDepth || itemDefaultSize(item)?.[2] || 0.08);
-  return wallFaceOffset + Math.max(0.02, depth / 2);
+  return wallFaceOffset + Math.max(0.02, depth / 2) + (objectSurface && item.autoSiaeViscom ? wallCoverSurfaceOffset : 0);
 }
 
 function posterObjectSurfaceRegion(item, surface) {

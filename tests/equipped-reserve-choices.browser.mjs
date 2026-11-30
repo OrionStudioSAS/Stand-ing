@@ -19,7 +19,16 @@ const palette = (usage, legacyPrice, paidLabel) => ({
     ],
   },
 });
+const viscomType = 'asset-viscom-5mm-1000x1000mm-mr38z5uk';
+const viscomSlot = 'texture-slot-1783513913399';
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=', 'base64');
 const assets = [
+  { type: viscomType, label: '1000x1000mm', is_active: true, model_url: '/__viscom_fixture.obj',
+    dimensions: {
+      packs: ['Équipé'], size: [1, 1, .05], mountType: 'wall', wallY: 1.6,
+      materialUrl: '/__viscom_fixture.mtl', price: 130,
+      textureSlots: [{ id: viscomSlot, kind: 'image', targetName: '_1' }],
+    } },
   ...[one, two, three].map(a => ({ ...a, is_active: true, dimensions: { ...a.dimensions, packs: ['Équipé'] } })),
   palette('carpet', 36, 'Bleu option'), palette('wallFabric', 2.14, 'Coton option'),
 ];
@@ -40,7 +49,8 @@ const harness = `
   window.reconstruct=()=>sceneAllAdminItems(window.savedScene,assets.map(a=>assetToCatalogEntry(a,assets)).filter(Boolean));
   localStorage.setItem('standing-config-intro:equipped-reserve-test','started');
   localStorage.setItem('standing-config-tutorial:equipped-reserve-test','done');
-  const scene=${JSON.stringify(scene)};
+  const scene=JSON.parse(sessionStorage.getItem('viscom-reload-scene')) || ${JSON.stringify(scene)};
+  sessionStorage.removeItem('viscom-reload-scene');
   const size=new URLSearchParams(location.search).get('size');
   if(size==='24') scene.dimensions={width:6,depth:4};
   if(size==='31') scene.dimensions={width:6.2,depth:5};
@@ -61,7 +71,12 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
   load(id) {
     if (id === appId) return source
       .replace("createRoot(document.getElementById('root')).render(<App />);", 'export {ConfiguratorApp,sceneAllAdminItems,assetToCatalogEntry};')
-      .replace('  const estimatedTotal = scenePricing.total;', '  window.probe={automaticReserveItems,siaeViscom,scenePricing};\n  const estimatedTotal = scenePricing.total;');
+      .replace('      child.material = applyPoweredSurfaceMaterial(child.material, item);', `
+        if (item?.autoSiaeViscom && child.material?.name === '_1') {
+          window.viscomMaterial = child.material.map?.image instanceof HTMLCanvasElement ? 'uploaded' : child.material.map ? 'catalog' : 'missing';
+        }
+        child.material = applyPoweredSurfaceMaterial(child.material, item);`)
+      .replace('  const estimatedTotal = scenePricing.total;', '  window.probe={automaticReserveItems,siaeViscom,scenePricing,visibleSceneItems};\n  const estimatedTotal = scenePricing.total;');
     if (id === pageId) return harness;
     if (id === storeId) return store;
   },
@@ -78,6 +93,11 @@ try {
   await server.listen();
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await page.route('**/__viscom_fixture.obj', route => route.fulfill({
+    body: 'o Viscom\nv -.5 0 0\nv .5 0 0\nv .5 1 0\nv -.5 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nusemtl _1\nf 1/1 2/2 3/3 4/4\n',
+  }));
+  await page.route('**/__viscom_fixture.mtl', route => route.fulfill({ body: 'newmtl _1\nKd 1 1 1\nmap_Kd __viscom_fixture.png\n' }));
+  await page.route('**/__viscom_fixture.png', route => route.fulfill({ contentType: 'image/png', body: png }));
   const errors = [];
   page.on('pageerror', error => { errors.push(error.message); console.error(error); });
   const base = `http://127.0.0.1:${server.httpServer.address().port}/__equipped-reserves__`;
@@ -108,15 +128,35 @@ try {
   await viscom.getByRole('button', { name: 'Visuel Viscom', exact: true }).click();
   await viscom.getByText('1000 × 1000 mm · PNG, JPG ou PDF', { exact: true }).waitFor();
   assert.match(await page.evaluate(() => window.probe.siaeViscom.wall), /^object-wall:auto-reserve-large:/);
+  await page.waitForFunction(() => window.viscomMaterial === 'catalog');
+  assert.equal(await page.evaluate(() => window.probe.siaeViscom.type), viscomType);
   await viscom.locator('input[type=file]').setInputFiles({
     name: 'viscom.png', mimeType: 'image/png',
-    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=', 'base64'),
+    buffer: png,
   });
   await viscom.getByRole('img', { name: 'Visuel Viscom' }).waitFor();
   await page.waitForFunction(() => window.savedScene?.options?.siaeViscomVisual?.posterImageName === 'viscom.png');
   const rebuilt = await page.evaluate(() => window.reconstruct().find(item => item.autoSiaeViscom));
   assert.match(rebuilt.wall, /^object-wall:auto-reserve-large:/);
+  assert.equal(rebuilt.type, viscomType);
   assert.equal(rebuilt.options.posterImageName, 'viscom.png');
+  assert.equal(rebuilt.options.textureSlotValues[viscomSlot].imageUrl, rebuilt.options.posterImageUrl);
+  await page.waitForFunction(() => window.viscomMaterial === 'uploaded');
+
+  const toggle = viscom.getByRole('button', { name: /Afficher le Viscom sur le stand/ });
+  await toggle.click();
+  await page.waitForFunction(() => window.savedScene?.options?.siaeViscomEnabled === false);
+  assert.equal(await viscom.locator('input[type=file]').count(), 0);
+  assert.equal(await page.evaluate(() => window.probe.visibleSceneItems.some(item => item.autoSiaeViscom)), false);
+  assert.equal(await page.evaluate(() => window.reconstruct().some(item => item.autoSiaeViscom)), false);
+  await page.evaluate(() => sessionStorage.setItem('viscom-reload-scene', JSON.stringify(window.savedScene)));
+  await openScene(25, two.type);
+  await viscom.getByRole('button', { name: 'Visuel Viscom', exact: true }).click();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await toggle.click();
+  await page.waitForFunction(() => window.savedScene?.options?.siaeViscomEnabled === true);
+  await page.waitForFunction(() => window.viscomMaterial === 'uploaded');
+  assert.equal(await page.evaluate(() => window.reconstruct().find(item => item.autoSiaeViscom).options.posterImageName), 'viscom.png');
   await page.getByRole('button', { name: 'Réserve', exact: true }).click();
   await page.locator('.reserve-choice-card').filter({ hasText: /3 m²/ }).click();
   await page.waitForFunction(type => window.savedScene?.options.reserveOptionType === type, three.type);
