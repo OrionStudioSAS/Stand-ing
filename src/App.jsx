@@ -7802,7 +7802,7 @@ function normalizeSelectOptionVariants(selectOption, variantOptionLinks = [], sa
         assetType: choice.assetType,
         label: choice.label,
         detail: assetDimensionsLabel({ dimensions: choice.entry?.dimensions }) || '',
-        price: assetUnitPrice(choice.entry, salonLabel),
+        price: variantUnitPrice(choice.entry, salonLabel),
         reference: assetReference(choice.entry, salonLabel),
         imageUrl: choice.entry?.thumbnailUrl || '',
         isDefault: index === 0,
@@ -8466,7 +8466,7 @@ function normalizeVariantGroupOptions(variantAssets = [], salonLabel = '', varia
         assetType: entry.type,
         label: entry.label || `Variante ${index + 1}`,
         detail: entry.dimensions?.variantDetail || assetDimensionsLabel({ dimensions: entry.dimensions }) || '',
-        price: assetUnitPrice(entry, salonLabel),
+        price: variantUnitPrice(entry, salonLabel),
         reference: assetReference(entry, salonLabel),
         imageUrl: entry.thumbnailUrl || entry.thumbnail_url || '',
         isDefault: index === 0,
@@ -8507,7 +8507,10 @@ function cartItemPrice(item, entry, salonLabel, pricing = null, allItems = [], c
 }
 
 function cartItemBasePrice(item, entry, salonLabel, catalogEntries = []) {
-  if (Number.isFinite(Number(item.options?.billableUnitPrice))) return Number(item.options.billableUnitPrice);
+  const storedPrice = Number(item.options?.billableUnitPrice);
+  // A variant saved at 0 € because its pack had no price is billed at the shop price.
+  if (Number.isFinite(storedPrice) && (storedPrice > 0 || !item.options?.variantGroupType)) return storedPrice;
+  if (Number.isFinite(storedPrice) && entry) return variantUnitPrice(entry, salonLabel);
   const rawPrice = Number(item.options?.unitPrice ?? assetUnitPrice(entry, salonLabel) ?? 0);
   return Math.max(0, rawPrice - globalSharedOptionTotal(item, catalogEntries));
 }
@@ -8678,7 +8681,7 @@ function furnitureInsuranceLine(amount = 0) {
 function marketplaceStartingPrice(entry, catalog = [], salonLabel = '') {
   if (isVariantGroupEntry(entry)) {
     const prices = itemConfigVariants(entry, salonLabel)
-      .map((variant) => Number(variant.price || 0) || assetAnyPackUnitPrice(variant.entry))
+      .map((variant) => Number(variant.price || 0))
       .filter((price) => price > 0);
     if (prices.length) return Math.min(...prices);
   }
@@ -20813,6 +20816,25 @@ function assetUnitPrice(entry, packLabel) {
     defaultPrices[entry?.type],
     0,
   );
+}
+
+function packHasExplicitPrice(entry, packLabel) {
+  const price = getPackPricing(entry, packLabel)?.price;
+  return price !== undefined && price !== null && String(price).trim() !== '';
+}
+
+// Price of a variant, as shown in the shop and billed: the pack price, or, when the pack has
+// no price for this asset, the price set for another pack (an explicit 0 stays free).
+function variantUnitPrice(entry, packLabel) {
+  const price = assetUnitPrice(entry, packLabel);
+  if (price > 0 || packHasExplicitPrice(entry, packLabel)) return price;
+  // A stored 0 € base price must not hide the prices set per pack.
+  const pricing = entry?.dimensions?.packPricing || entry?.packPricing || {};
+  const legacyPricing = entry?.dimensions?.salonPricing || entry?.salonPricing || {};
+  const packPrices = [...Object.values(pricing), ...Object.values(legacyPricing)]
+    .map((row) => Number(row?.price || 0))
+    .filter((value) => value > 0);
+  return packPrices.length ? Math.min(...packPrices) : assetAnyPackUnitPrice(entry);
 }
 
 function assetAnyPackUnitPrice(entry = {}) {
