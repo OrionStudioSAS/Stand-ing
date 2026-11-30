@@ -21201,13 +21201,12 @@ function wallCoverDisplayBlockers(wall, items, width, depth, layout = 'back') {
   (items || []).forEach((item) => {
     const partitionBlocker = wallCoverPartitionHeadBlocker(item, wall, width, depth, 0);
     if (partitionBlocker) {
-      if (wall !== 'back' && siaePartitionHeadPlacementBounds(item)) {
-        // The SIAE end fitting uses 610 mm measured from the wall tip, including any placement inset.
-        if (range.max - partitionBlocker.max <= partitionHeadEdgeInset + 0.001) {
-          blockers.push({ min: Math.min(partitionBlocker.min, range.max - 0.61), max: range.max });
-        } else if (partitionBlocker.min - range.min <= partitionHeadEdgeInset + 0.001) {
-          blockers.push({ min: range.min, max: Math.max(partitionBlocker.max, range.min + 0.61) });
-        } else blockers.push(partitionBlocker);
+      const sideHead = wall !== 'back' ? siaePartitionHeadPlacementBounds(item) : null;
+      // An end-mounted SIAE head takes up its 60 cm support, not the placement inset.
+      if (sideHead && range.max - partitionBlocker.max <= partitionHeadEdgeInset + 0.001) {
+        blockers.push({ min: range.max - sideHead.width, max: range.max });
+      } else if (sideHead && partitionBlocker.min - range.min <= partitionHeadEdgeInset + 0.001) {
+        blockers.push({ min: range.min, max: range.min + sideHead.width });
       } else blockers.push(partitionBlocker);
     }
     if (isReserveSceneItem(item)) {

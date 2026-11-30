@@ -3,6 +3,7 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { signatureArchVariant, isSignatureLedArch, signatureArchFitsDepth } from '../src/signatureArchVariants.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { outsideDoorReserve } from './helpers/reserve-outside-door.mjs';
 import test from 'node:test';
 import vm from 'node:vm';
 
@@ -61,6 +62,7 @@ function collisionContext() {
     'sideWallLength', 'sideWallStartZ', 'sideWallEndZ', 'sideWallCenterZ', 'wallAxisLimits',
     'freeWallIntervals', 'wallCoverSurfaceOptions', 'wallCoverDisplaySegments', 'wallCoverDisplayIntervals',
     'wallCoverDisplayBlockers', 'wallCoverSegmentFromInterval', 'wallCoverSegmentId',
+    'reserveWallCoverBounds', 'reserveWallBlocker', 'wallCoverReserveDisplayBlocker',
     'wallCoverSegmentSuffix', 'wallCoverSegmentLabel',
   ]) loadFunction(name, context);
   return context;
@@ -206,7 +208,7 @@ test('Signature banner exclusions use local Z on every wall instead of the narro
   }
 });
 
-test('SIAE banners on the 4 m side walls deduct the 610 mm partition head return', () => {
+test('SIAE side banners deduct only the 600 mm head, regardless of its end-placement inset', () => {
   const api = collisionContext();
   for (const side of ['left', 'right']) {
     const item = {
@@ -214,10 +216,34 @@ test('SIAE banners on the 4 m side walls deduct the 610 mm partition head return
       modelUrl: '/head.glb', dimensions: { size: [1.11, 2.99, 0.11] },
       placementRule: { id: `outer-${side}`, locked: true },
     };
-    const placed = api.applyWallPlacementRule(item, 6, 4, 'u');
-    const cover = api.wallCoverSurfaceOptions('u', 6, 4, [placed], { splitForCovers: true }).find(surface => surface.id === side);
-    assert.equal(cover.visibleWidth, 3.39, side);
-    assert.ok(Math.abs(cover.width - 3.39) <= 0.005001, `${side}: ${cover.width}`);
+    const placed = api.applyWallPlacementRule(item, 6, 4, side);
+    const limits = api.wallAxisLimits(side, 6, 4);
+    const axes = api.wallItemAxisBounds(placed, side);
+    for (const inset of [0, 0.01, 0.02]) {
+      const sideHead = { ...placed, wall: side, x: limits.max - axes.max - inset };
+      const cover = api.wallCoverSurfaceOptions(side, 6, 4, [sideHead], { splitForCovers: true }).find(surface => surface.id === side);
+      assert.equal(cover.visibleWidth, 3.4, `${side}: ${inset}`);
+      assert.ok(Math.abs(cover.width - 3.4) < 1e-9);
+    }
+  }
+});
+
+test('SIAE Stand 9: 6 x 4 m with a rear-right reserve leaves 2.34 m right and 4.34 m rear', () => {
+  const api = collisionContext();
+  const group = outsideDoorReserve(1);
+  const bounds = api.reserveWallCoverBounds(group);
+  group.x = 3 - 0.06 - bounds.maxX;
+  group.z = api.sideWallStartZ(4) - bounds.minZ;
+  const model = { ...head, dimensions: { size: [1.11, 2.99, 0.11] } };
+  const right = { ...model, label: 'Tête de cloison SIAE Droite', wall: 'right' };
+  right.x = api.wallAxisLimits('right', 6, 4).max - api.wallItemAxisBounds(right, 'right').max - 0.02;
+  const back = { ...model, id: 'head-left', label: 'Tête de cloison SIAE Gauche', wall: 'back' };
+  back.x = api.wallAxisLimits('back', 6, 4).min - api.wallItemAxisBounds(back, 'back').min;
+  const covers = api.wallCoverSurfaceOptions('right', 6, 4, [group, right, back], { splitForCovers: true });
+  for (const [wall, expected] of [['right', 2.34], ['back', 4.34]]) {
+    const cover = covers.find(surface => surface.id === wall);
+    assert.equal(cover.visibleWidth, expected);
+    assert.ok(Math.abs(cover.width - expected) < 1e-9, `${wall} geometry: ${cover.width}`);
   }
 });
 
