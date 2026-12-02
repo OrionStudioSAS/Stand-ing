@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlertTriangle, ArrowLeftRight, Ban, Box, Check, ChevronRight, Copy, DoorOpen, Eye, HelpCircle, Info,
-  Layers, Package, Plus, Redo2, RotateCw, Ruler, Search, Send, Trash2, Undo2, X, Zap,
+  AlertTriangle, ArrowLeftRight, Ban, Box, Check, ChevronLeft, ChevronRight, Copy, DoorOpen, Eye, HelpCircle, Info,
+  KeyRound, Layers, Package, Plus, Redo2, RotateCw, Ruler, Search, Send, Trash2, Undo2, X, Zap,
 } from 'lucide-react';
 import {
   RESERVE_DOOR_LEAF, RESERVE_GRID, boundsOverlap, boundsPolygon, childFootprint, clampFloorContent, contentCenter, contentFootprint, contentPolygon,
@@ -28,8 +28,10 @@ const SIDE_LABELS = { front: 'Façade', left: 'Côté gauche', right: 'Côté dr
 const PLACEMENT_LABELS = { left: 'Coin arrière gauche', center: 'Centre arrière', right: 'Coin arrière droit' };
 // "2,00 × 1,00 m" read the other way round when the reserve runs along its side wall.
 const orientedDims = (dims = '', vertical = false) => (vertical ? String(dims).replace(/^([\d,.]+) × ([\d,.]+)/, '$2 × $1') : dims);
-const orientationLabel = (orientation = 'horizontal', corner = 'left') => (orientation === 'vertical'
-  ? `Le long du mur ${corner === 'right' ? 'droit' : 'gauche'}` : 'Le long du fond');
+// Along a side the stand leaves open, the reserve runs along the stand edge (closed by its own partitions).
+const orientationLabel = (orientation = 'horizontal', corner = 'left', layout = '') => (orientation === 'vertical'
+  ? `Le long du ${layout && !standHasSideWall(layout, corner) ? 'bord' : 'mur'} ${corner === 'right' ? 'droit' : 'gauche'}` : 'Le long du fond');
+const standHasSideWall = (layout = '', side = 'left') => layout === side || layout === 'u';
 const CATEGORY_LABELS = { all: 'Tout', storage: 'Rangement', appliance: 'Électroménager', wall: 'Mural', electric: 'Électricité' };
 const ISSUE_LABELS = {
   door: 'Bloque l’ouverture de la porte',
@@ -321,6 +323,9 @@ export function ReservePlan({
   ghost = null,
   previewReserve = null,
   previewLabel = '',
+  reserveIssue = '',
+  position = null,
+  onReservePointerDown = null,
   hasPower = true,
   interactive = false,
   compact = false,
@@ -447,6 +452,13 @@ export function ReservePlan({
               {(item.box.maxX - item.box.minX) > 0.45 && <text x={(item.box.minX + item.box.maxX) / 2} y={(item.box.minZ + item.box.maxZ) / 2} textAnchor="middle" dominantBaseline="middle" style={{ fontSize: fontSize * 0.85 }}>{tr(shortLabel(item.label, 14))}</text>}
             </g>
           ))}
+          {focus === 'stand' && showDims && position && ['left', 'right'].filter((side) => position.gaps[side] > 0.05).map((side) => {
+            const edge = side === 'left' ? -stand.width / 2 + (position.walls[side] ? 0.06 : 0) : stand.width / 2 - (position.walls[side] ? 0.06 : 0);
+            const near = side === 'left' ? position.bounds.minX : position.bounds.maxX;
+            // Same row as the reserve's own width, below it: [gap] [reserve] [gap].
+            const z = position.bounds.maxZ + 0.25;
+            return <DimensionLine key={side} from={{ x: Math.min(edge, near), z }} to={{ x: Math.max(edge, near), z }} label={`${formatReserveMetres(position.gaps[side])} m`} fontSize={fontSize} />;
+          })}
           {focus === 'stand' && showDims && (
             <>
               <DimensionLine from={{ x: -stand.width / 2, z: -stand.depth / 2 - 0.34 }} to={{ x: stand.width / 2, z: -stand.depth / 2 - 0.34 }} label={`${formatReserveMetres(stand.width)} m`} fontSize={fontSize} />
@@ -476,7 +488,12 @@ export function ReservePlan({
       )}
 
       {reserve && interior && (
-        <g ref={groupRef} className={`rsv-reserve ${focus === 'stand' ? 'is-highlighted' : ''}`} transform={`translate(${reserve.x || 0} ${reserve.z || 0}) rotate(${-Number(reserve.rotation || 0)})`}>
+        <g
+          ref={groupRef}
+          className={`rsv-reserve ${focus === 'stand' ? 'is-highlighted' : ''}${focus === 'stand' && onReservePointerDown ? ' movable' : ''}${reserveIssue ? ' is-invalid' : ''}`}
+          transform={`translate(${reserve.x || 0} ${reserve.z || 0}) rotate(${-Number(reserve.rotation || 0)})`}
+          onPointerDown={focus === 'stand' ? onReservePointerDown || undefined : undefined}
+        >
           <rect x={interior.minX} y={interior.minZ} width={interior.width} height={interior.depth} className="rsv-interior" key={`interior-${reserve.type}`} />
           {showGrid && <rect x={interior.minX} y={interior.minZ} width={interior.width} height={interior.depth} fill={`url(#rsv-grid-major-${uid})`} className="rsv-interior-grid" />}
 
@@ -559,6 +576,11 @@ export function ReservePlan({
               <g transform={`translate(${interior.minX + Math.min(interior.width / 2, 0.62)} ${interior.maxZ - 0.17})`}>
                 <PlanChip label={`${tr('Réserve')} · ${formatAreaLabel(interior)}`} fontSize={fontSize * 0.9} tone="solid" icon="door" />
               </g>
+              {reserveIssue && (
+                <g transform={`translate(${interior.centerX} ${interior.maxZ + 0.62})`}>
+                  <PlanChip label={tr('Position impossible')} fontSize={fontSize * 0.9} tone="red" icon="ban" />
+                </g>
+              )}
               {showDims && (
                 <>
                   <DimensionLine from={{ x: interior.minX, z: interior.maxZ + 0.28 }} to={{ x: interior.maxX, z: interior.maxZ + 0.28 }} label={`${formatReserveMetres(interior.width)} m`} fontSize={fontSize} />
@@ -924,7 +946,7 @@ export function ReserveQuickView({
                   onClick={() => onOrientation?.(choice.orientation)}
                 >
                   <PlacementThumb placement={orientation.corner} orientation={choice.orientation} />
-                  <span>{tr(orientationLabel(choice.orientation, orientation.corner))}</span>
+                  <span>{tr(orientationLabel(choice.orientation, orientation.corner, orientation.layout))}</span>
                 </button>
               );
             })}
@@ -1170,7 +1192,10 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
   const dragCatalogKey = useRef('');
   const toastTimer = useRef(0);
 
-  const built = useMemo(() => model.build(draft), [model, draft.optionType, draft.placement, draft.orientation, draft.doorByType, draft.handleOrientation, draft.doorOpening, draft.builtinsByType]); // eslint-disable-line react-hooks/exhaustive-deps
+  const settledBuilt = useMemo(() => model.build(draft), [model, draft.optionType, draft.placement, draft.orientation, draft.doorByType, draft.handleOrientation, draft.doorOpening, draft.builtinsByType, draft.x]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While the reserve is dragged along the back wall, the plan shows it where it would land.
+  const [reserveDrag, setReserveDrag] = useState(null);
+  const built = reserveDrag?.built || settledBuilt;
   const reserve = built?.reserve || null;
   // Door and built-in choices are kept per geometry (each size, corner and orientation has its own layout).
   const groupType = reserve?.options?.reserveGeometryKey || reserve?.type || '';
@@ -1258,6 +1283,76 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
       return { ...nextDraft, contents: kept };
     });
   }, [commit, model, readOnly, showToast, undo]);
+
+  // Moving the reserve along the back wall: refused where it would close more than half of an open side of the
+  // stand or stand on another item of the stand.
+  const reservePositionIssue = useCallback((position) => {
+    if (!position) return 'Cette réserve ne peut pas être déplacée.';
+    if (position.reason) return position.reason;
+    const blocker = (model.others || []).find((other) => other.box && boundsOverlap(other.box, position.bounds, 0.01));
+    return blocker ? `${blocker.label} occupe cet endroit du stand.` : '';
+  }, [model]);
+  const moveReserveTo = useCallback((x, label = 'Réserve déplacée') => {
+    if (readOnly) return false;
+    const candidate = model.build({ ...draft, x });
+    const issue = reservePositionIssue(candidate?.position);
+    if (issue) { showToast(issue, 'warning'); return false; }
+    if (Math.abs(candidate.position.x - (settledBuilt?.position?.x ?? NaN)) < 0.0005) return true;
+    applyStructure({ x: candidate.position.x }, label);
+    return true;
+  }, [readOnly, model, draft, reservePositionIssue, showToast, settledBuilt, applyStructure]);
+  // Drag on the stand plan: the reserve slides along the back wall on the 5 cm grid.
+  const onReservePointerDown = useCallback((event) => {
+    if (readOnly || step !== 'structure' || !settledBuilt?.position || event.button > 0) return;
+    const svg = svgRef.current;
+    const toStand = (clientX, clientY) => {
+      const matrix = svg?.getScreenCTM?.();
+      if (!matrix || !svg.createSVGPoint) return null;
+      const point = svg.createSVGPoint();
+      point.x = clientX;
+      point.y = clientY;
+      return point.matrixTransform(matrix.inverse());
+    };
+    const start = toStand(event.clientX, event.clientY);
+    if (!start) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const origin = settledBuilt.position.x;
+    let last = null;
+    let lastValid = null;
+    const move = (moveEvent) => {
+      const point = toStand(moveEvent.clientX, moveEvent.clientY);
+      if (!point) return;
+      const x = Math.round((origin + point.x - start.x) / RESERVE_GRID) * RESERVE_GRID;
+      if (last && Math.abs(last.x - x) < 1e-6) return;
+      const candidate = model.build({ ...draft, x });
+      if (!candidate?.position) return;
+      last = { x, built: candidate, issue: reservePositionIssue(candidate.position) };
+      if (!last.issue) lastValid = last;
+      setReserveDrag(last);
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', escape);
+      setReserveDrag(null);
+    };
+    const up = () => {
+      stop();
+      if (!last || Math.abs(last.built.position.x - origin) < 0.0005) return;
+      if (!last.issue) { applyStructure({ x: last.built.position.x }, 'Réserve déplacée'); return; }
+      // Released where it cannot stand: it stays at the last place it could, and the reason is shown.
+      if (lastValid && Math.abs(lastValid.built.position.x - origin) >= 0.0005) applyStructure({ x: lastValid.built.position.x });
+      showToast(`${lastValid ? 'Réserve arrêtée' : 'Déplacement annulé'} : ${last.issue}`, 'warning');
+    };
+    const cancel = () => stop();
+    const escape = (keyEvent) => { if (keyEvent.key === 'Escape') { last = null; stop(); } };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', escape);
+  }, [readOnly, step, settledBuilt, model, draft, reservePositionIssue, showToast, applyStructure]);
 
   const updateContent = useCallback((key, updater) => {
     if (readOnly) return;
@@ -1742,7 +1837,7 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
   }, [products, context, interior]);
 
   const subtitle = step === 'structure'
-    ? `${currentRow?.areaLabel || ''} · ${formatReserveMetres(interior?.width || 0)} × ${formatReserveMetres(interior?.depth || 0)} m · ${PLACEMENT_LABELS[built?.placement] || ''}${built?.orientationChoices?.length ? ` · ${orientationLabel(built.orientation, built.orientationCorner)}` : ''}`.toLowerCase().replace(/^./, (c) => c.toUpperCase())
+    ? `${currentRow?.areaLabel || ''} · ${formatReserveMetres(interior?.width || 0)} × ${formatReserveMetres(interior?.depth || 0)} m · ${reservePlacementText(built?.placement, built?.position)}${built?.orientationChoices?.length ? ` · ${orientationLabel(built.orientation, built.orientationCorner, model.stand?.layout)}` : ''}`.toLowerCase().replace(/^./, (c) => c.toUpperCase())
     : step === 'door'
       ? `${currentRow?.areaLabel || ''} · porte en ${(SIDE_LABELS[doorState?.side] || '').toLowerCase()} · ${doorState?.opening === 'pull' ? 'tirante' : 'poussante'} · poignée à ${doorState?.handle === 'left' ? 'gauche' : 'droite'}`
       : `${currentRow?.areaLabel || ''} · ${plural(draft.contents.length, 'objet')} · surface libre ${Math.round(freeRatio * 100)} %`;
@@ -1829,6 +1924,9 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
                 ghost={ghost}
                 previewReserve={hoverPreview?.reserve || null}
                 previewLabel={hoverPreview?.label || ''}
+                reserveIssue={reserveDrag?.issue || ''}
+                position={built?.position || null}
+                onReservePointerDown={step === 'structure' && settledBuilt?.position && !readOnly ? onReservePointerDown : null}
                 hasPower={hasPower}
                 interactive={!readOnly}
                 onItemPointerDown={onItemPointerDown}
@@ -1891,12 +1989,14 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
                   customOpen={customOpen}
                   setCustomOpen={setCustomOpen}
                   onCustomRequest={onCustomRequest}
-                  onSize={(row) => { setHoverPreview(null); applyStructure({ optionType: row.optionType }, `Réserve ${row.areaLabel} sélectionnée`); }}
-                  onPlacement={(placement) => { setHoverPreview(null); applyStructure({ placement: placement.placement }, `${PLACEMENT_LABELS[placement.placement] || placement.label} sélectionné`); }}
+                  onSize={(row) => { setHoverPreview(null); applyStructure({ optionType: row.optionType, x: null }, `Réserve ${row.areaLabel} sélectionnée`); }}
+                  onPlacement={(placement) => { setHoverPreview(null); applyStructure({ placement: placement.placement, x: null }, `${PLACEMENT_LABELS[placement.placement] || placement.label} sélectionné`); }}
                   orientation={built?.orientation || ''}
                   orientationChoices={built?.orientationChoices || []}
                   orientationCorner={built?.orientationCorner || ''}
-                  onOrientation={(orientation) => { setHoverPreview(null); applyStructure({ orientation }, `${orientationLabel(orientation, built?.orientationCorner)} sélectionné`); }}
+                  onOrientation={(orientation) => { setHoverPreview(null); applyStructure({ orientation, x: null }, `${orientationLabel(orientation, built?.orientationCorner, model.stand?.layout)} sélectionné`); }}
+                  position={settledBuilt?.position || null}
+                  onMove={moveReserveTo}
                   onPreview={(preview) => setHoverPreview(preview)}
                 />
               )}
@@ -2031,7 +2131,7 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
 }
 
 function StructureStep({ tr, model, draft, readOnly, placements, currentPlacement, currentRow, customOpen, setCustomOpen, onCustomRequest, onSize, onPlacement, onPreview,
-  orientation = '', orientationChoices = [], orientationCorner = '', onOrientation }) {
+  orientation = '', orientationChoices = [], orientationCorner = '', onOrientation, position = null, onMove }) {
   const previewFor = (patch, label) => {
     const built = model.build({ ...draft, ...patch });
     if (!built?.reserve) return null;
@@ -2095,7 +2195,7 @@ function StructureStep({ tr, model, draft, readOnly, placements, currentPlacemen
 
       {orientationChoices.length > 1 && (
         <section className="rsv-section">
-          <header><h3>{tr('Orientation')}</h3><span className="rsv-section-value">{tr(orientationLabel(orientation, orientationCorner))}</span></header>
+          <header><h3>{tr('Orientation')}</h3><span className="rsv-section-value">{tr(orientationLabel(orientation, orientationCorner, model.stand?.layout))}</span></header>
           <div className="rsv-orientation-grid">
             {orientationChoices.map((choice) => {
               const active = choice.orientation === orientation;
@@ -2106,19 +2206,23 @@ function StructureStep({ tr, model, draft, readOnly, placements, currentPlacemen
                   className={`rsv-placement-card rsv-orientation-card${active ? ' active' : ''}${choice.available ? '' : ' unavailable'}`}
                   disabled={readOnly || !choice.available}
                   onClick={() => onOrientation?.(choice.orientation)}
-                  onMouseEnter={() => !active && choice.available && onPreview(previewFor({ orientation: choice.orientation }, `Aperçu · ${orientationLabel(choice.orientation, orientationCorner).toLowerCase()}`))}
+                  onMouseEnter={() => !active && choice.available && onPreview(previewFor({ orientation: choice.orientation }, `Aperçu · ${orientationLabel(choice.orientation, orientationCorner, model.stand?.layout).toLowerCase()}`))}
                   onMouseLeave={() => onPreview(null)}
                   title={choice.available ? '' : tr(choice.reason)}
                 >
                   {active && <span className="rsv-check"><Check size={11} /></span>}
                   <PlacementThumb placement={orientationCorner} orientation={choice.orientation} />
-                  <strong>{tr(orientationLabel(choice.orientation, orientationCorner))}</strong>
+                  <strong>{tr(orientationLabel(choice.orientation, orientationCorner, model.stand?.layout))}</strong>
                   <small>{tr(choice.available ? (choice.orientation === 'vertical' ? 'Dans la profondeur du stand' : 'Dans la largeur du stand') : choice.reason)}</small>
                 </button>
               );
             })}
           </div>
         </section>
+      )}
+
+      {position && onMove && (
+        <ReservePositionSection tr={tr} readOnly={readOnly} position={position} onMove={onMove} />
       )}
 
       {customOpen ? (
@@ -2129,6 +2233,64 @@ function StructureStep({ tr, model, draft, readOnly, placements, currentPlacemen
         </button>
       )}
     </div>
+  );
+}
+
+const SIDE_WORDS = { left: 'gauche', right: 'droit' };
+
+// Corner name, or the distance to the left side once the reserve was moved away from both sides.
+function reservePlacementText(placement = '', position = null) {
+  const gaps = position?.gaps;
+  if (gaps && gaps.left > 0.01 && gaps.right > 0.01) return `Fond, à ${formatReserveMetres(gaps.left)} m du ${position.walls?.left ? 'mur' : 'bord'} gauche`;
+  return PLACEMENT_LABELS[placement] || '';
+}
+const POSITION_STEP = 0.1;
+
+// Where the reserve stands along the back wall: one-tap positions, 10 cm nudges, the partitions added and the
+// open-side rule. Dragging the reserve on the stand plan does the same.
+function ReservePositionSection({ tr, readOnly, position, onMove }) {
+  const { gaps, walls, added = [], sides = [] } = position;
+  const room = gaps.left + gaps.right;
+  if (room < 0.05) return null;
+  const flush = (side) => gaps[side] < 0.01;
+  const centred = Math.abs(gaps.left - gaps.right) < 0.03;
+  const edgeName = (side) => `${walls[side] ? 'mur' : 'bord'} ${SIDE_WORDS[side]}`;
+  const value = flush('left') ? `Contre le ${edgeName('left')}`
+    : flush('right') ? `Contre le ${edgeName('right')}`
+    : `À ${formatReserveMetres(gaps.left)} m du ${edgeName('left')}`;
+  const choices = [
+    { id: 'left', label: `Contre le ${edgeName('left')}`, active: flush('left'), x: position.x - gaps.left - 1 },
+    { id: 'center', label: 'Centrée', active: centred && !flush('left') && !flush('right'), x: position.x + (gaps.right - gaps.left) / 2 },
+    { id: 'right', label: `Contre le ${edgeName('right')}`, active: flush('right'), x: position.x + gaps.right + 1 },
+  ];
+  const closed = sides.filter((entry) => entry.closed > 0);
+  return (
+    <section className="rsv-section rsv-position">
+      <header><h3>{tr('Position sur le mur du fond')}</h3><span className="rsv-section-value">{tr(value)}</span></header>
+      <div className="rsv-chips" role="group" aria-label={tr('Position de la réserve')}>
+        {choices.map((choice) => (
+          <button key={choice.id} type="button" className={choice.active ? 'active' : ''} aria-pressed={choice.active} disabled={readOnly}
+            onClick={() => onMove(choice.x, `Réserve ${choice.id === 'center' ? 'centrée' : 'contre le ' + edgeName(choice.id)}`)}>
+            {tr(choice.label)}
+          </button>
+        ))}
+      </div>
+      <div className="rsv-nudge" role="group" aria-label={tr('Décaler la réserve')}>
+        <button type="button" disabled={readOnly || flush('left')} onClick={() => onMove(position.x - POSITION_STEP)} aria-label={tr('Décaler de 10 cm vers la gauche')}><ChevronLeft size={14} />{tr('10 cm')}</button>
+        <span>{tr('Ou faites glisser la réserve sur le plan')}</span>
+        <button type="button" disabled={readOnly || flush('right')} onClick={() => onMove(position.x + POSITION_STEP)} aria-label={tr('Décaler de 10 cm vers la droite')}>{tr('10 cm')}<ChevronRight size={14} /></button>
+      </div>
+      {added.map((entry) => (
+        <p key={entry.side} className="rsv-inline-note">
+          <Info size={13} /> {tr(`Cloison de ${formatReserveMetres(entry.length)} m ajoutée côté ${SIDE_WORDS[entry.side]} pour fermer la réserve.`)}
+        </p>
+      ))}
+      {closed.map((entry) => (
+        <p key={entry.side} className={`rsv-inline-note${entry.exceeded ? ' warning' : ''}`}>
+          <Info size={13} /> {tr(`Côté ${entry.side === 'front' ? 'allée' : SIDE_WORDS[entry.side]} ouvert : la réserve en ferme ${formatReserveMetres(entry.closed)} m sur ${formatReserveMetres(entry.length)} m (maximum ${formatReserveMetres(entry.limit)} m).`)}
+        </p>
+      ))}
+    </section>
   );
 }
 
@@ -2208,6 +2370,7 @@ function DoorStep({ tr, readOnly, doorState, slotsBySide, sideSlots, slotIndex, 
             );
           })}
         </div>
+        <p className="rsv-inline-note"><KeyRound size={13} /> {tr('Poignée à code incluse.')}</p>
       </section>
     </div>
   );

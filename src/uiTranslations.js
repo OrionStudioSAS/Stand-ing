@@ -214,6 +214,14 @@ export const englishUi = {
   'Orientation de l’objet': 'Object orientation', 'Angle en degrés': 'Angle in degrees', 'Tourner de 15° vers la gauche': 'Turn 15° to the left',
   'Tourner de 15° vers la droite': 'Turn 15° to the right', 'Tourner d’un quart de tour': 'Turn a quarter turn', 'suit le mur': 'follows the wall',
   'Pivoter de 15° (R)': 'Rotate 15° (R)',
+  'Le long du bord gauche': 'Along the left edge', 'Le long du bord droit': 'Along the right edge',
+  'Position sur le mur du fond': 'Position along the back wall', 'Position de la réserve': 'Storage room position', 'Décaler la réserve': 'Shift the storage room',
+  'Contre le mur gauche': 'Against the left wall', 'Contre le mur droit': 'Against the right wall', 'Contre le bord gauche': 'Against the left edge', 'Contre le bord droit': 'Against the right edge',
+  '10 cm': '10 cm', 'Ou faites glisser la réserve sur le plan': 'Or drag the storage room on the plan',
+  'Décaler de 10 cm vers la gauche': 'Shift 10 cm to the left', 'Décaler de 10 cm vers la droite': 'Shift 10 cm to the right',
+  'Réserve déplacée': 'Storage room moved', 'Réserve centrée': 'Storage room centred', 'Poignée à code incluse.': 'Code handle included.',
+  'Cette réserve ne peut pas être déplacée.': 'This storage room cannot be moved.', 'Le stand n’est pas assez large pour cette réserve.': 'The stand is not wide enough for this storage room.',
+  'Cette réserve ne peut pas être fermée de ce côté avec les cloisons du catalogue.': 'This storage room cannot be closed on this side with the catalogue partitions.',
   'arrière gauche': 'rear left', 'arrière droite': 'rear right', 'centre arrière': 'rear centre', 'fond': 'back', 'façade': 'front', 'côté gauche': 'left side', 'côté droit': 'right side',
 };
 
@@ -285,7 +293,7 @@ export function translateGeneratedUi(text, translate) {
   if ((match=text.match(/^Plus de place pour « (.*) » dans cette réserve$/))) return `No room left for “${translate(match[1])}” in this storage room`;
   if ((match=text.match(/^Plus de place pour dupliquer « (.*) »$/))) return `No room left to duplicate “${translate(match[1])}”`;
   if ((match=text.match(/^(.*) ajouté à la réserve$/))) return `${translate(match[1])} added to the storage room`;
-  if ((match=text.match(/^(Rotation impossible|Position impossible|Déplacement annulé|Impossible ici) : (.*)$/))) return `${({'Rotation impossible':'Cannot rotate','Position impossible':'Cannot place it there','Déplacement annulé':'Move cancelled','Impossible ici':'Not possible here'})[match[1]]}: ${String(translate(match[2])).replace(/^./,(c)=>c.toLowerCase())}`;
+  if ((match=text.match(/^(Rotation impossible|Position impossible|Déplacement annulé|Réserve arrêtée|Impossible ici) : (.*)$/))) return `${({'Rotation impossible':'Cannot rotate','Position impossible':'Cannot place it there','Déplacement annulé':'Move cancelled','Réserve arrêtée':'Storage room stopped','Impossible ici':'Not possible here'})[match[1]]}: ${String(translate(match[2])).replace(/^./,(c)=>c.toLowerCase())}`;
   if ((match=text.match(/^« (.*) » (.*)$/))) return `“${translate(match[1])}” ${String(translate(match[2])).replace(/^./,(c)=>c.toLowerCase())}`;
   if ((match=text.match(/^(.*) retiré$/))) return `${translate(match[1])} removed`;
   if ((match=text.match(/^Porte : (.*)$/))) return `Door: ${translate(match[1])}`;
@@ -296,6 +304,15 @@ export function translateGeneratedUi(text, translate) {
   if ((match=text.match(/^(\d+) × (.+) ajoutés à la réserve$/))) return `${match[1]} × ${translate(match[2])} added to the storage room`;
   if ((match=text.match(/^(\d+) équipements? inclus · aucun ajout$/))) return `${match[1]} included fitting${match[1]==='1'?'':'s'} · nothing added`;
   if (text === 'Aucun objet · réserve vide') return 'No items · empty storage room';
+  // Moving the reserve along the back wall.
+  const sideWord = (word) => ({ gauche: 'left', droit: 'right', allée: 'aisle', 'de l’allée': 'aisle' })[word] || word;
+  if ((match=text.match(/^À ([\d,]+) m du (mur|bord) (gauche|droit)$/))) return `${match[1]} m from the ${sideWord(match[3])} ${match[2]==='mur'?'wall':'edge'}`;
+  if ((match=text.match(/^Réserve contre le (mur|bord) (gauche|droit)$/))) return `Storage room against the ${sideWord(match[2])} ${match[1]==='mur'?'wall':'edge'}`;
+  if ((match=text.match(/^Cloison de ([\d,]+) m ajoutée côté (gauche|droit) pour fermer la réserve\.$/))) return `${match[1]} m partition added on the ${sideWord(match[2])} to close the storage room.`;
+  if ((match=text.match(/^Côté (gauche|droit|allée) ouvert : la réserve en ferme ([\d,]+) m sur ([\d,]+) m \(maximum ([\d,]+) m\)\.$/))) return `Open ${sideWord(match[1])} side: the storage room closes ${match[2]} m of ${match[3]} m (${match[4]} m maximum).`;
+  if ((match=text.match(/^La réserve fermerait ([\d,]+) m du côté (gauche|droit|de l’allée) ouvert : ([\d,]+) m maximum, la moitié des ([\d,]+) m\.$/))) return `The storage room would close ${match[1]} m of the open ${sideWord(match[2])} side: ${match[3]} m maximum, half of ${match[4]} m.`;
+  if ((match=text.match(/^La porte de la réserve donnerait sur le (mur|bord) (gauche|droit) du stand : laissez au moins (\d+) cm devant\.$/))) return `The storage room door would face the ${sideWord(match[2])} ${match[1]==='mur'?'wall':'edge'} of the stand: leave at least ${match[3]} cm in front of it.`;
+  if ((match=text.match(/^(.+) occupe cet endroit du stand\.$/))) return `${translate(match[1])} is in the way on the stand.`;
   if ((match=text.match(/^Porte posée sur ce mur : (.+) (passe|passent) sur une autre cloison$/))) return `Door set on this wall: ${match[1].split(', ').map(translate).join(', ')} ${match[2] === 'passent' ? 'move' : 'moves'} to another partition`;
   if ((match=text.match(/^(.*) sélectionnée?$/))) return `${translate(match[1])} selected`;
   if ((match=text.match(/^Aperçu · (.*)$/))) return `Preview · ${translate(match[1])}`;

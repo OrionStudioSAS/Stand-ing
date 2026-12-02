@@ -196,7 +196,8 @@ export function reserveDoorSlots(children = []) {
   const interior = reserveInterior(children);
   if (!interior) return [];
   return reserveSegments(children)
-    .filter((segment) => segment.kind === 'door' || Math.abs(segment.length - 1) <= 0.12)
+    // Partitions added when the reserve leaves a stand wall are not door slots (they follow its position).
+    .filter((segment) => segment.kind === 'door' || (Math.abs(segment.length - 1) <= 0.12 && !segment.child.generatedPartition))
     .map((segment) => {
       const side = segmentSide(segment, interior);
       return { ...segment, side, normal: outwardNormals[side] };
@@ -891,4 +892,265 @@ export function formatReserveCm(metres = 0) {
 
 export function formatReserveMetres(metres = 0) {
   return Number(metres || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Moving the reserve along the back wall.
+// A catalogue corner reserve leans on a stand wall for one of its sides. Moved away from that wall (or set in a
+// corner the stand leaves open), the side is closed with partitions built from the catalogue modules.
+
+// A gap narrower than a door between the reserve and an open side of the stand is no passage: that part of
+// the side counts as closed.
+export const RESERVE_PASSAGE = RESERVE_DOOR_LEAF;
+// Business rule: a reserve never closes more than half of an open side of the stand (1,50 m on a 3 m side).
+export const RESERVE_MAX_CLOSED_SHARE = 0.5;
+const SIDE_SNAP = 0.02;
+
+export function standWalls(layout = 'back') {
+  return { back: true, left: layout === 'left' || layout === 'u', right: layout === 'right' || layout === 'u', front: false };
+}
+
+// Floor of the stand inside its walls (stand frame, metres). Open sides stop at the stand edge.
+export function standInnerBounds(stand = {}) {
+  const width = Number(stand.width || 0);
+  const depth = Number(stand.depth || 0);
+  const thickness = Number(stand.wallThickness ?? RESERVE_WALL);
+  const walls = standWalls(stand.layout);
+  return {
+    minX: -width / 2 + (walls.left ? thickness : 0),
+    maxX: width / 2 - (walls.right ? thickness : 0),
+    minZ: -depth / 2 + thickness,
+    maxZ: depth / 2,
+    walls,
+  };
+}
+
+// Footprint of the partitions and door panel (the door module stands RESERVE_DOOR_OFFSET outside its panel).
+export function reserveStructureBounds(children = []) {
+  const interior = reserveInterior(children);
+  const segments = reserveSegments(children);
+  if (!interior || !segments.length) return null;
+  const half = RESERVE_WALL / 2;
+  const boxes = segments.map((segment) => {
+    const normal = outwardNormals[segmentSide(segment, interior)];
+    const axis = segment.line - (segment.kind === 'door' ? RESERVE_DOOR_OFFSET * (segment.orientation === 'x' ? normal.z : normal.x) : 0);
+    return segment.orientation === 'x'
+      ? { minX: segment.min, maxX: segment.max, minZ: axis - half, maxZ: axis + half }
+      : { minX: axis - half, maxX: axis + half, minZ: segment.min, maxZ: segment.max };
+  });
+  boxes.push({ minX: interior.minX, maxX: interior.maxX, minZ: interior.minZ, maxZ: interior.maxZ });
+  return {
+    minX: Math.min(...boxes.map((box) => box.minX)),
+    maxX: Math.max(...boxes.map((box) => box.maxX)),
+    minZ: Math.min(...boxes.map((box) => box.minZ)),
+    maxZ: Math.max(...boxes.map((box) => box.maxZ)),
+  };
+}
+
+function entryModelUrl(entry = {}) {
+  return entry.modelUrl || entry.model_url || '';
+}
+
+function modelExtension(entry = {}) {
+  return (entryModelUrl(entry).match(/\.([a-z0-9]+)(?:[?#]|$)/i)?.[1] || '').toLowerCase();
+}
+
+// Partition modules a side can be built from: the reserve's own partitions first, then catalogue partitions
+// of the same height and format.
+function partitionModules(children = [], catalogEntries = []) {
+  const own = (children || []).filter((child) => isReserveWallChild(child) && !child.generatedPartition);
+  const reference = own[0] || null;
+  const height = reference ? reserveChildSize(reference)[1] : 0;
+  const extension = reference ? modelExtension(reference) : '';
+  const catalogue = (catalogEntries || [])
+    .filter((entry) => isReserveWallChild(entry) && entry.is_active !== false && !entry.isGroup && !entry.dimensions?.isGroup && entryModelUrl(entry))
+    .sort((a, b) => Number(modelExtension(b) === extension) - Number(modelExtension(a) === extension));
+  const modules = new Map();
+  [...own, ...catalogue].forEach((entry) => {
+    const [length, entryHeight, thickness] = reserveChildSize({ modelSize: entry.modelSize || entry.dimensions?.size || entry.dimensions?.modelSize });
+    if (Math.abs(thickness - RESERVE_WALL) > 0.02 || length < 0.2) return;
+    if (height && Math.abs(entryHeight - height) > 0.05) return;
+    const key = Math.round(length * 100);
+    if (!modules.has(key)) modules.set(key, entry);
+  });
+  return [...modules.entries()].map(([cm, entry]) => ({ cm, entry })).sort((a, b) => b.cm - a.cm);
+}
+
+// Fewest modules whose lengths add up to the side (2 cm tolerance), longest first.
+function composePartition(length, modules = []) {
+  const target = Math.round(length * 100);
+  if (target <= 0 || !modules.length) return null;
+  const limit = target + 2;
+  const best = new Array(limit + 1).fill(null);
+  best[0] = [];
+  for (let total = 1; total <= limit; total += 1) {
+    modules.forEach((module) => {
+      const previous = total >= module.cm ? best[total - module.cm] : null;
+      if (previous && (!best[total] || previous.length + 1 < best[total].length)) best[total] = [...previous, module];
+    });
+  }
+  const totals = [];
+  for (let total = Math.max(1, target - 2); total <= limit; total += 1) if (best[total]) totals.push(total);
+  totals.sort((a, b) => Math.abs(a - target) - Math.abs(b - target) || best[a].length - best[b].length);
+  return totals.length ? [...best[totals[0]]].sort((a, b) => b.cm - a.cm) : null;
+}
+
+function restoreShiftedBuiltin(child) {
+  if (!child.sideShiftFrom) return child;
+  const { sideShiftFrom, ...rest } = child;
+  return { ...rest, x: sideShiftFrom.x, z: sideShiftFrom.z };
+}
+
+// Adds the partitions a back-wall reserve needs on its open left/right sides. A side leaning on a stand wall
+// stays open; a side away from it (moved along the back wall, or a corner the stand leaves open) is closed
+// from the back wall to the front partitions, like the catalogue reserves:
+// - against a front partition, the new side stands inside it, its outer face flush with the partition's end;
+// - against a door, it runs past the door panel up to its outer face.
+// Builtins standing where the new partition goes move inwards together.
+// placement: { x, rotation, stand: { width, depth, layout } }. Without a stand every open side is closed.
+export function closeReserveSides(children = [], placement = {}, catalogEntries = []) {
+  const base = (children || []).filter((child) => !child.generatedPartition).map(restoreShiftedBuiltin);
+  const result = { children: base, added: [], open: [] };
+  if (normalizeDegrees(placement.rotation || 0) !== 0) return result;
+  const interior = reserveInterior(base);
+  if (!interior?.sides) return result;
+  const stand = placement.stand ? standInnerBounds(placement.stand) : null;
+  const segments = reserveSegments(base);
+  const modules = partitionModules(base, catalogEntries);
+  let next = base;
+  ['left', 'right'].forEach((side) => {
+    if (interior.sides[side]) return;
+    const edge = side === 'left' ? interior.minX : interior.maxX;
+    if (stand?.walls[side] && Math.abs(Number(placement.x || 0) + edge - (side === 'left' ? stand.minX : stand.maxX)) < SIDE_SNAP) return;
+    const corner = segments
+      .filter((segment) => segment.orientation === 'x' && segmentSide(segment, interior) === 'front' && segment.min <= edge + SIDE_SNAP && segment.max >= edge - SIDE_SNAP)
+      .sort((a, b) => Math.abs((side === 'left' ? a.min : a.max) - edge) - Math.abs((side === 'left' ? b.min : b.max) - edge))[0];
+    const start = interior.minZ;
+    const end = corner ? (corner.kind === 'door' ? corner.line - RESERVE_DOOR_OFFSET + RESERVE_WALL / 2 : corner.line - RESERVE_WALL / 2) : null;
+    const pieces = corner ? composePartition(end - start, modules) : null;
+    if (!pieces) { result.open.push(side); return; }
+    const inward = side === 'left' ? 1 : -1;
+    const axis = corner.kind === 'door' ? edge - inward * RESERVE_WALL / 2 : edge + inward * RESERVE_WALL / 2;
+    let cursor = start;
+    const generated = pieces.map((module, index) => {
+      const template = module.entry;
+      const size = reserveChildSize({ modelSize: template.modelSize || template.dimensions?.size || template.dimensions?.modelSize });
+      const length = module.cm / 100;
+      const child = {
+        ...(template.x !== undefined ? template : {}),
+        id: `reserve-side-${side}-${index + 1}`,
+        type: template.type,
+        label: template.label,
+        modelUrl: entryModelUrl(template),
+        modelSize: [length, size[1], size[2]],
+        dimensions: { ...(template.dimensions || {}), size: [length, size[1], size[2]] },
+        ...(template.materialUrl || template.material_url ? { materialUrl: template.materialUrl || template.material_url } : {}),
+        x: round(axis),
+        z: round(cursor + length / 2),
+        rotation: 90,
+        generatedPartition: side,
+      };
+      cursor += length;
+      return child;
+    });
+    const band = { minX: axis - RESERVE_WALL / 2, maxX: axis + RESERVE_WALL / 2, minZ: start, maxZ: cursor };
+    const hits = reserveBuiltinChildren(next).filter((child) => boundsOverlap(childFootprint(child), band, 0.001));
+    const shift = Math.max(0, ...hits.map((child) => {
+      const box = childFootprint(child);
+      return side === 'left' ? band.maxX - box.minX : box.maxX - band.minX;
+    }));
+    const moved = new Set(hits.map((child) => child.id));
+    next = [
+      ...next.map((child) => (moved.has(child.id) && shift > 0
+        ? { ...child, x: round(Number(child.x || 0) + inward * shift), sideShiftFrom: { x: Number(child.x || 0), z: Number(child.z || 0) } }
+        : child)),
+      ...generated,
+    ];
+    result.added.push({ side, length: round(cursor - start), pieces: generated.length });
+  });
+  result.children = next;
+  return result;
+}
+
+// Open sides of the stand the reserve closes (stand frame bounds of its partitions), with the business limit.
+// A gap narrower than RESERVE_PASSAGE between the reserve and a side or a corner counts as closed.
+export function reserveClosedSides(bounds, stand = {}) {
+  if (!bounds) return [];
+  const width = Number(stand.width || 0);
+  const depth = Number(stand.depth || 0);
+  const walls = standWalls(stand.layout);
+  const span = (min, max, low, high) => {
+    const from = min - low < RESERVE_PASSAGE ? low : min;
+    const to = high - max < RESERVE_PASSAGE ? high : max;
+    return Math.max(0, Math.min(high, to) - Math.max(low, from));
+  };
+  const sides = [];
+  if (!walls.left && bounds.minX + width / 2 < RESERVE_PASSAGE) sides.push({ side: 'left', length: depth, closed: span(bounds.minZ, bounds.maxZ, -depth / 2, depth / 2) });
+  if (!walls.right && width / 2 - bounds.maxX < RESERVE_PASSAGE) sides.push({ side: 'right', length: depth, closed: span(bounds.minZ, bounds.maxZ, -depth / 2, depth / 2) });
+  if (depth / 2 - bounds.maxZ < RESERVE_PASSAGE) sides.push({ side: 'front', length: width, closed: span(bounds.minX, bounds.maxX, -width / 2, width / 2) });
+  return sides.map((entry) => {
+    const limit = entry.length * RESERVE_MAX_CLOSED_SHARE;
+    return { ...entry, closed: round(entry.closed), limit: round(limit), exceeded: entry.closed > limit + 0.005 };
+  });
+}
+
+const STAND_SIDE_NAMES = { left: 'gauche', right: 'droit', front: 'de l’allée' };
+
+export function reserveClosedSideMessage(entry) {
+  if (!entry?.exceeded) return '';
+  return `La réserve fermerait ${formatReserveMetres(entry.closed)} m du côté ${STAND_SIDE_NAMES[entry.side] || ''} ouvert : `
+    + `${formatReserveMetres(entry.limit)} m maximum, la moitié des ${formatReserveMetres(entry.length)} m.`;
+}
+
+function shiftBounds(bounds, x = 0, z = 0) {
+  return { minX: bounds.minX + x, maxX: bounds.maxX + x, minZ: bounds.minZ + z, maxZ: bounds.maxZ + z };
+}
+
+// Sets a reserve against the back wall at x (stand frame; without x, in its corner: 'left', 'right' or centred),
+// closes the sides it no longer leans on, keeps it on the stand floor and checks the open-side rule.
+// z is the reserve's own position when known (its group origin), otherwise its partitions touch the back wall.
+export function placeReserveOnBackWall(children = [], { stand = {}, x = null, z = null, corner = '', catalogEntries = [] } = {}) {
+  const authored = (children || []).filter((child) => !child.generatedPartition).map(restoreShiftedBuiltin);
+  const raw = reserveStructureBounds(authored);
+  if (!raw) return null;
+  const inner = standInnerBounds(stand);
+  const posZ = Number.isFinite(Number(z)) && z !== null ? Number(z) : inner.minZ - raw.minZ;
+  let posX = Number.isFinite(Number(x)) && x !== null ? Number(x)
+    : corner === 'left' ? inner.minX - raw.minX : corner === 'right' ? inner.maxX - raw.maxX : -(raw.minX + raw.maxX) / 2;
+  let closing = null;
+  let bounds = null;
+  for (let pass = 0; pass < 3; pass += 1) {
+    closing = closeReserveSides(authored, { x: posX, stand }, catalogEntries);
+    bounds = reserveStructureBounds(closing.children);
+    const low = inner.minX - bounds.minX;
+    const high = inner.maxX - bounds.maxX;
+    const next = high < low ? (low + high) / 2 : Math.min(high, Math.max(low, posX));
+    if (Math.abs(next - posX) < 0.0005) break;
+    posX = next;
+  }
+  const world = shiftBounds(bounds, posX, posZ);
+  const sides = reserveClosedSides(world, stand);
+  const exceeded = sides.find((entry) => entry.exceeded) || null;
+  const tooWide = world.maxX - world.minX > inner.maxX - inner.minX + 0.005;
+  const gaps = { left: round(world.minX - inner.minX), right: round(inner.maxX - world.maxX) };
+  // A door on a side needs a passage in front of it, between the reserve and the stand wall or edge.
+  const doorSide = reserveDoorSlots(closing.children).find((slot) => slot.kind === 'door')?.side || '';
+  const doorBlocked = (doorSide === 'left' || doorSide === 'right') && gaps[doorSide] < RESERVE_PASSAGE - 0.005;
+  const reason = closing.open.length ? 'Cette réserve ne peut pas être fermée de ce côté avec les cloisons du catalogue.'
+    : tooWide ? 'Le stand n’est pas assez large pour cette réserve.'
+    : doorBlocked ? `La porte de la réserve donnerait sur le ${inner.walls[doorSide] ? 'mur' : 'bord'} ${STAND_SIDE_NAMES[doorSide]} du stand : laissez au moins ${formatReserveCm(RESERVE_PASSAGE)} cm devant.`
+    : reserveClosedSideMessage(exceeded);
+  return {
+    x: round(posX),
+    z: round(posZ),
+    children: closing.children,
+    added: closing.added,
+    open: closing.open,
+    bounds: world,
+    sides,
+    gaps,
+    doorSide,
+    fits: !reason,
+    reason,
+  };
 }

@@ -96,7 +96,7 @@ import { ReserveEditorModal, ReserveQuickView } from './ReserveConfigurator.jsx'
 import {
   configureReserveChildren, formatReserveMetres, isReservePowerSource, normalizeDegrees,
   refitReserveContents, reserveBuiltinChildren, reserveCatalogCategory, isReserveShelfUnit, reserveWorldToLocal, reserveDoorState, reserveEntryNeedsPower, reserveInterior,
-  reserveLocalToWorld, reservePlacementAllowed, reservePlacementFromEntry, reserveDoorChild, applyReserveDoorChoice, reserveDoorFit, isReserveDoorChild,
+  reserveLocalToWorld, reservePlacementAllowed, reservePlacementFromEntry, reserveDoorChild, applyReserveDoorChoice, reserveDoorFit, isReserveDoorChild, placeReserveOnBackWall,
   mirrorReserveChildren, reserveOrientation, clampFloorContent, contentCenter, snapWallContent,
 } from './reserveConfigurator.js';
 import './signatureHeadInformation.css';
@@ -1404,7 +1404,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   );
   const automaticReserveItems = useMemo(
     () => makeAutomaticReserveItems(activeReserveRuleConfig, effectiveReserveOptionType, availableCatalog, width, depth, layout, assetPackLabel, reserveOptions, [...availableCatalog, ...reserveDoorCatalog])
-      .map((item) => applyReserveItemOverride(item, reserveItemOverrides, width, depth, layout, genericCarpetFootprintEnabled)),
+      .map((item) => applyReserveItemOverride(item, reserveItemOverrides, width, depth, layout, genericCarpetFootprintEnabled, availableCatalog)),
     [activeReserveRuleConfig, effectiveReserveOptionType, availableCatalog, width, depth, layout, assetPackLabel, reserveOptions, reserveItemOverrides, genericCarpetFootprintEnabled, reserveDoorCatalog],
   );
   const manualHydratedItems = useMemo(() => anchorReserveContentItems(rawManualHydratedItems, automaticReserveItems[0] || null, { fit: true }), [rawManualHydratedItems, automaticReserveItems]);
@@ -1607,9 +1607,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   );
   const reserveContentItems = useMemo(() => manualHydratedItems.filter(isReserveContentItem), [manualHydratedItems]);
   const reserveContents = useMemo(() => reserveContentItems.map((item) => reserveContentFromItem(item, reserveCatalog)), [reserveContentItems, reserveCatalog]);
-  const buildReserveItem = useCallback((optionType, options) => (
+  // positionX: undefined keeps the stored position, null puts the reserve back in its corner, a number moves it
+  // along the back wall (same override as dragging it in the 3D view).
+  const buildReserveItem = useCallback((optionType, options, positionX) => (
     makeAutomaticReserveItems(activeReserveRuleConfig, optionType, availableCatalog, width, depth, layout, assetPackLabel, options, reserveDoorEntries)
-      .map((item) => applyReserveItemOverride(item, reserveItemOverrides, width, depth, layout, genericCarpetFootprintEnabled))[0] || null
+      .map((item) => applyReserveItemOverride(item, reserveOverridesWithPosition(reserveItemOverrides, item.id, positionX), width, depth, layout, genericCarpetFootprintEnabled, availableCatalog))[0] || null
   ), [activeReserveRuleConfig, availableCatalog, width, depth, layout, assetPackLabel, reserveDoorEntries, reserveItemOverrides, genericCarpetFootprintEnabled]);
   const reserveRows = useMemo(() => {
     if (!activeReserveRuleConfig) return [];
@@ -1660,14 +1662,14 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const reservePlacementsFor = useCallback((optionType) => {
     const row = reserveRows.find((candidate) => candidate.optionType === optionType);
     const entry = row ? findCatalogEntry(availableCatalog, row.type) : null;
-    return reservePlacementChoices(entry, availableCatalog, layout).map((choice) => ({
+    return reservePlacementChoices(entry, availableCatalog, layout, width, depth).map((choice) => ({
       type: choice.entry.type,
       placement: choice.placement,
       label: choice.entry.label,
       available: choice.allowed,
-      reason: choice.allowed ? '' : `Votre stand n’a pas de mur ${choice.placement === 'left' ? 'à gauche' : 'à droite'} pour fermer cette réserve.`,
+      reason: choice.allowed ? '' : choice.reason,
     }));
-  }, [reserveRows, availableCatalog, layout]);
+  }, [reserveRows, availableCatalog, layout, width, depth]);
   const reserveDraftOptions = (draft = {}) => ({
     ...reserveOptions,
     placement: draft.placement || '',
@@ -1689,7 +1691,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       handleOrientation: draft.handleOrientation || '',
       layoutVersion: 1,
     };
-    const item = buildReserveItem(draft.optionType ?? '', options);
+    const item = buildReserveItem(draft.optionType ?? '', options, draft.x);
     if (!item) return null;
     const geometryEntry = findCatalogEntry(availableCatalog, item.type);
     const authoredChildren = geometryEntry?.children?.length ? makeItem(item.type, width, depth, layout, geometryEntry).children || [] : item.children || [];
@@ -1707,6 +1709,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       orientation: item.options?.reserveOrientation || orientation.native,
       orientationChoices: orientation.choices,
       orientationCorner: orientation.corner,
+      position: reserveBackWallPosition(item, width, depth, layout, availableCatalog),
     };
   }, [reserveOptions, buildReserveItem, availableCatalog, width, depth, layout, reserveDoorEntries]);
   const reserveInitialDraft = useMemo(() => ({
@@ -1717,8 +1720,9 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     builtinsByType: reserveOptions.builtins || {},
     doorOpening: reserveOptions.doorOpening || '',
     handleOrientation: reserveOptions.handleOrientation || '',
+    x: Number.isFinite(Number(reserveItemOverrides[automaticReserveItems[0]?.id]?.x)) ? Number(reserveItemOverrides[automaticReserveItems[0]?.id].x) : null,
     contents: reserveContents,
-  }), [effectiveReserveOptionType, reserveOptions, reserveContents]);
+  }), [effectiveReserveOptionType, reserveOptions, reserveContents, reserveItemOverrides, automaticReserveItems]);
   const reserveStandOthers = useMemo(() => visibleSceneItems
     .filter((item) => !isAutomaticReserveItem(item) && !isReserveContentItem(item) && !isWallItem(item) && !isCeilingMountedItem(item) && !isAutomaticLedRailItem(item) && !isAutomaticSpotItem(item))
     .map((item) => ({ id: item.id, label: itemCartLabel(item), box: itemHardCollisionBox(item, 0) }))
@@ -1832,7 +1836,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     const entry = findCatalogEntry(availableCatalog, reserveItem.type);
     const authored = entry?.children?.length ? makeItem(entry.type, width, depth, layout, entry).children || [] : [];
     const info = reserveOrientationChoices(entry, authored, width, depth, layout);
-    return { ...info, current: reserveItem.options?.reserveOrientation || info.native };
+    return { ...info, layout, current: reserveItem.options?.reserveOrientation || info.native };
   }, [reserveItem, availableCatalog, width, depth, layout]);
 
   const chooseReserveOrientation = (orientation) => {
@@ -1876,7 +1880,10 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const commitReserveDraft = (draft) => {
     if (readOnly || !draft) return;
     const nextOptions = reserveDraftOptions(draft);
-    const nextReserve = buildReserveItem(draft.optionType || '', nextOptions);
+    const nextReserve = buildReserveItem(draft.optionType || '', nextOptions, draft.x);
+    if (nextReserve && draft.x !== undefined) {
+      setReserveItemOverrides((current) => reserveOverridesWithPosition(current, nextReserve.id, draft.x === null ? null : nextReserve.x));
+    }
     const keep = new Map(draft.contents.filter((content) => content.sourceId).map((content) => [content.sourceId, content]));
     const added = draft.contents.filter((content) => !content.sourceId).map((content) => makeReserveContentItem(
       content,
@@ -1924,7 +1931,10 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     const interior = reserveInterior(reserveItem.children || []);
     const door = reserveDoorState(reserveItem.children || [], { doorOpening: reserveOptions.doorOpening, handleOrientation: reserveOptions.handleOrientation });
     const placement = reservePlacementFromEntry(findCatalogEntry(availableCatalog, reserveItem.type) || reserveItem);
-    const placementLabel = { left: 'Coin arrière gauche', right: 'Coin arrière droit', center: 'Centre arrière' }[placement] || 'Contre le mur du fond';
+    const position = reserveBackWallPosition(reserveItem, width, depth, layout, availableCatalog);
+    const moved = position && position.gaps.left > 0.01 && position.gaps.right > 0.01;
+    const placementLabel = moved ? `Fond, à ${formatReserveMetres(position.gaps.left)} m du ${position.walls.left ? 'mur' : 'bord'} gauche`
+      : { left: 'Coin arrière gauche', right: 'Coin arrière droit', center: 'Centre arrière' }[placement] || 'Contre le mur du fond';
     const hasPower = reserveBuiltinChildren(reserveItem.children || []).some(isReservePowerSource) || reserveContents.some((content) => content.isPower);
     return {
       caption: interior ? `${formatReserveMetres(interior.width)} × ${formatReserveMetres(interior.depth)} m · ${({ left: 'arrière gauche', right: 'arrière droite', center: 'centre arrière' })[placement] || 'fond'}` : '',
@@ -1934,7 +1944,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       warning: !hasPower && reserveContents.some((content) => content.needsPower) ? 'Prise requise' : '',
       doorOptions: { doorOpening: reserveOptions.doorOpening, handleOrientation: reserveOptions.handleOrientation },
     };
-  }, [reserveItem, reserveOptions.doorOpening, reserveOptions.handleOrientation, availableCatalog, reserveContents, reserveContentPricing]);
+  }, [reserveItem, reserveOptions.doorOpening, reserveOptions.handleOrientation, availableCatalog, reserveContents, reserveContentPricing, width, depth, layout]);
   const reserveQuickTotal = reserveRowPrice(effectiveReserveOptionType) + (reserveSummary.contentsPrice || 0);
   const reserveQuickRow = reserveRows.find((row) => row.optionType === effectiveReserveOptionType) || null;
 
@@ -11703,7 +11713,7 @@ function PresetSceneEditor({ salon, offer, preset, assets, initialDraft, onDraft
     const area = width * depth;
     const reserveRule = activeReserveRule(reserveRules, area, packReserveBands);
     const automaticReserves = makeAutomaticReserveItems(reserveRule, '', availableCatalog, width, depth, layout, offer?.name)
-      .map((item) => applyReserveItemOverride(item, reserveItemOverrides, width, depth, layout, !isSignaturePack));
+      .map((item) => applyReserveItemOverride(item, reserveItemOverrides, width, depth, layout, !isSignaturePack, availableCatalog));
     const headRule = activePartitionHeadRule(partitionHeadRules, area, layout);
     const automaticHeads = makeAutomaticPartitionHeadItems(headRule, partitionHeadEnabledSides(headRule), availableCatalog, width, depth, layout, offer?.name);
     const automaticMeterCovers = makeAutomaticMeterCoverItems(offer?.name, presetMeterCoverType, availableCatalog, width, depth, layout, presetItems);
@@ -15886,7 +15896,7 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
   const ledEntries = ledRailCatalogEntries(catalogEntries);
   const autoSpotsRule = options.autoSpotsRule || null;
   const automaticReserveItems = makeAutomaticReserveItems(reserveRule, reserveOption, catalogEntries, width, depth, layout, packLabel, options.reserveOptions || {})
-    .map((item) => applyReserveItemOverride(item, options.reserveItemOverrides || {}, width, depth, layout, options.carpetFootprintEnabled !== false));
+    .map((item) => applyReserveItemOverride(item, options.reserveItemOverrides || {}, width, depth, layout, options.carpetFootprintEnabled !== false, catalogEntries));
   const anchoredManualItems = manualItems.some((item) => item?.options?.reserveContent)
     ? anchorReserveContentItems(manualItems, automaticReserveItems[0] || null, { fit: true }) : manualItems;
   const ledItems = options.ledRailsEnabled === false
@@ -17442,8 +17452,9 @@ function isReservePlacementSibling(entry, candidate) {
   return area > 0 && Math.abs(area - reserveCatalogArea(candidate)) < 0.01 && Boolean(reservePlacementFromEntry(candidate));
 }
 
-// Same-size reserve groups authored for another corner of the back wall.
-function reservePlacementChoices(entry, catalogEntries = [], layout = 'back') {
+// Same-size reserve groups authored for another corner of the back wall. A corner the stand leaves open is
+// offered when the reserve can be closed there with catalogue partitions and closes at most half of that side.
+function reservePlacementChoices(entry, catalogEntries = [], layout = 'back', width = 0, depth = 0) {
   if (!entry) return [];
   const ownPlacement = reservePlacementFromEntry(entry);
   const choices = new Map();
@@ -17452,16 +17463,18 @@ function reservePlacementChoices(entry, catalogEntries = [], layout = 'back') {
     const placement = reservePlacementFromEntry(candidate);
     if (!choices.has(placement)) choices.set(placement, candidate);
   });
-  return ['left', 'center', 'right'].filter((placement) => choices.has(placement)).map((placement) => ({
-    placement,
-    entry: choices.get(placement),
-    allowed: placement === ownPlacement || reservePlacementAllowed(placement, layout),
-  }));
+  return ['left', 'center', 'right'].filter((placement) => choices.has(placement)).map((placement) => {
+    const candidate = choices.get(placement);
+    if (placement === ownPlacement || reservePlacementAllowed(placement, layout)) return { placement, entry: candidate, allowed: true, reason: '' };
+    const fit = width > 0 && depth > 0 && candidate.children?.length
+      ? placeReserveOnBackWall(candidate.children, { stand: { width, depth, layout, wallThickness }, corner: placement, catalogEntries }) : null;
+    return { placement, entry: candidate, allowed: Boolean(fit?.fits), reason: fit?.reason || `Votre stand n’a pas de mur ${placement === 'left' ? 'à gauche' : 'à droite'} pour fermer cette réserve.` };
+  });
 }
 
-function reserveGeometryEntry(entry, placement = '', catalogEntries = [], layout = 'back') {
+function reserveGeometryEntry(entry, placement = '', catalogEntries = [], layout = 'back', width = 0, depth = 0) {
   if (!entry || !placement || placement === reservePlacementFromEntry(entry)) return entry;
-  const choice = reservePlacementChoices(entry, catalogEntries, layout).find((candidate) => candidate.placement === placement);
+  const choice = reservePlacementChoices(entry, catalogEntries, layout, width, depth).find((candidate) => candidate.placement === placement);
   return choice?.allowed ? choice.entry : entry;
 }
 
@@ -17476,9 +17489,13 @@ function reserveOrientationChoices(entry, children = [], width = 4, depth = 3, l
   const sideWall = reservePlacementAllowed(corner, layout);
   const choices = ['horizontal', 'vertical'].map((orientation) => {
     if (orientation === native) return { orientation, available: true, reason: '' };
-    if (orientation === 'vertical' && !sideWall) return { orientation, available: false, reason: `Votre stand n’a pas de mur ${corner === 'left' ? 'à gauche' : 'à droite'} pour y adosser la réserve.` };
     const room = orientation === 'vertical' ? Number(depth || 0) : Number(width || 0);
     if (longSide > room - 1) return { orientation, available: false, reason: `Le stand n’est pas assez ${orientation === 'vertical' ? 'profond' : 'large'} pour une réserve de ${formatReserveMetres(longSide)} m dans ce sens.` };
+    // Without a side wall, the reserve is closed by its own partitions along that open side: at most half of it.
+    if (orientation === 'vertical' && !sideWall) {
+      const fit = placeReserveOnBackWall(mirrorReserveChildren(children, corner, []), { stand: { width, depth, layout, wallThickness }, corner });
+      if (!fit?.fits) return { orientation, available: false, reason: fit?.reason || `Votre stand n’a pas de mur ${corner === 'left' ? 'à gauche' : 'à droite'} pour y adosser la réserve.` };
+    }
     return { orientation, available: true, reason: '' };
   });
   return { corner, native, choices };
@@ -17855,7 +17872,7 @@ function makeAutomaticReserveItems(rule, selectedOptionType, catalogEntries = []
   const layoutConfigured = Boolean(reserveOptions?.placement || reserveOptions?.door || reserveOptions?.builtins || reserveOptions?.orientation
     || (reserveOptions?.handleOrientation && reserveOptions?.layoutVersion));
   // The price follows the configured size; the geometry may come from the same size authored for another corner.
-  const geometryEntry = layoutConfigured ? reserveGeometryEntry(entry, reserveOptions?.placement, catalogEntries, layout) || entry : entry;
+  const geometryEntry = layoutConfigured ? reserveGeometryEntry(entry, reserveOptions?.placement, catalogEntries, layout, width, depth) || entry : entry;
   const relocated = geometryEntry !== entry;
   const base = makeItem(geometryEntry.type, width, depth, layout, geometryEntry);
   // Vertical/horizontal choice: the corner group is reflected across its corner diagonal (same stand walls, swapped sides).
@@ -19554,15 +19571,41 @@ function isAutomaticReserveItem(item = {}) {
   return Boolean(item?.autoReserve || item?.dimensions?.autoReserve);
 }
 
-function applyReserveItemOverride(item, overrides = {}, width, depth, layout, carpetFootprintEnabled = true) {
+function applyReserveItemOverride(item, overrides = {}, width, depth, layout, carpetFootprintEnabled = true, catalogEntries = []) {
   const override = overrides?.[item.id];
-  if (!override) return item;
-  return automaticReserveBackWallCandidate({
+  const positioned = !override ? item : automaticReserveBackWallCandidate({
     ...item,
     userLocked: Boolean(override.userLocked),
     included: item.included !== false,
     priceMode: item.priceMode || 'included',
   }, override, width, depth, layout);
+  return closeAutomaticReserveSides(positioned, width, depth, layout, catalogEntries);
+}
+
+function reserveOverridesWithPosition(overrides = {}, id = '', positionX) {
+  if (positionX === undefined || !id) return overrides;
+  const next = { ...(overrides || {}) };
+  if (positionX === null || !Number.isFinite(Number(positionX))) delete next[id];
+  else next[id] = { ...(next[id] || {}), x: Math.round(Number(positionX) * 1000) / 1000, userLocked: Boolean(next[id]?.userLocked) };
+  return next;
+}
+
+// Where the reserve stands along the back wall, for the editor: gaps to the stand sides, partitions added,
+// open sides it closes and the reason it cannot stay there (open-side rule).
+function reserveBackWallPosition(item, width, depth, layout, catalogEntries = []) {
+  if (!item?.children?.length || normalizeDegrees(item.rotation || 0) !== 0) return null;
+  const placed = placeReserveOnBackWall(item.children, { stand: { width, depth, layout, wallThickness }, x: Number(item.x || 0), z: Number(item.z || 0), catalogEntries });
+  if (!placed) return null;
+  return { x: Number(item.x || 0), bounds: placed.bounds, gaps: placed.gaps, added: placed.added, sides: placed.sides, reason: placed.reason, walls: { left: layout === 'left' || layout === 'u', right: layout === 'right' || layout === 'u' } };
+}
+
+// A reserve away from a stand wall (moved along the back wall, or in a corner the stand leaves open) gets the
+// partitions closing that side; authored reserves leaning on the stand walls are returned untouched.
+function closeAutomaticReserveSides(item, width, depth, layout, catalogEntries = []) {
+  if (!item?.children?.length || normalizeDegrees(item.rotation || 0) !== 0) return item;
+  const placed = placeReserveOnBackWall(item.children, { stand: { width, depth, layout, wallThickness }, x: Number(item.x || 0), z: Number(item.z || 0), catalogEntries });
+  if (!placed?.added.length) return item;
+  return { ...item, x: placed.x, children: placed.children, options: { ...(item.options || {}), reserveAddedSides: placed.added } };
 }
 
 function pickReserveItemOverride(item) {

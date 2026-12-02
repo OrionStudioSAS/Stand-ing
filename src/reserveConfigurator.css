@@ -1482,3 +1482,17 @@ kbd {
 .rsv-quick-hint { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--rsv-soft); color: var(--rsv-muted); font-size: 12.5px; }
 .rsv-quick-hint svg { flex: none; margin-top: 1px; color: var(--rsv-blue); }
 .rsv-notice.compact { padding-right: 12px; }
+
+/* Reserve position along the back wall */
+.rsv-nudge { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.rsv-nudge span { flex: 1; text-align: center; color: var(--rsv-muted); font-size: 12px; }
+.rsv-nudge button {
+  display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 10px;
+  border: 1px solid var(--rsv-line); border-radius: 9px; background: #fff; color: var(--rsv-text); font-weight: 700; font-size: 12px;
+}
+.rsv-nudge button:hover:not(:disabled) { border-color: #a9bbd9; }
+.rsv-nudge button:disabled { opacity: 0.45; cursor: default; }
+.rsv-position .rsv-inline-note { margin-top: 8px; }
+.rsv-plan-stand .rsv-reserve.movable { cursor: grab; }
+.rsv-plan-stand .rsv-reserve.movable:active { cursor: grabbing; }
+.rsv-plan-stand .rsv-reserve.is-invalid .rsv-interior { fill: rgba(214, 69, 65, 0.16); stroke: #d64541; }

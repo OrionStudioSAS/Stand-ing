@@ -24,7 +24,7 @@ const objBox = (width, height, depth) => {
 const harness = `import React from 'react';import{createRoot}from'react-dom/client';import{ConfiguratorApp,sceneAllAdminItems}from'/src/__reserve-orientation-app.jsx';
 window.orientationBatItems=sceneAllAdminItems;
 const params=new URLSearchParams(location.search);const layout=params.get('layout')||'u';
-const scenes={u:${JSON.stringify(sceneFor('u'))},back:${JSON.stringify(sceneFor('back'))}};
+const scenes={u:${JSON.stringify(sceneFor('u'))},back:${JSON.stringify(sceneFor('back'))},back4:${JSON.stringify({ ...sceneFor('back'), id: 'reserve-orientation-back4', dimensions: { width: 6, depth: 4 } })}};
 const saved=params.get('reload')?JSON.parse(sessionStorage.getItem('orientation-scene')||'null'):null;const scene=saved||scenes[layout];
 localStorage.setItem('standing-config-intro:'+scene.id,'started');localStorage.setItem('standing-config-tutorial:'+scene.id,'done');
 createRoot(document.getElementById('root')).render(<ConfiguratorApp initialScene={scene} isAdminViewer={false} />);`;
@@ -99,10 +99,17 @@ try {
   assert.equal(state.orientation, 'vertical', 'The orientation is kept after reloading the scene');
   near(state.depth, 1.94, 'Still vertical after reload');
 
+  // Without a left wall the reserve closes that open side with its own partitions: at most half of it.
   await page.goto(`${base}?layout=back`);
   await page.waitForFunction(() => window.orientationItems?.some((item) => item.autoReserve));
   await page.getByRole('button', { name: /^Réserve/ }).first().click();
-  assert.equal(await page.getByRole('radio', { name: 'Le long du mur gauche' }).isDisabled(), true, 'No left wall: the vertical reserve cannot be chosen');
+  assert.equal(await page.getByRole('radio', { name: 'Le long du bord gauche' }).isDisabled(), false, 'No left wall, 5 m deep: 2,06 m of the side closed, allowed');
+  await page.goto(`${base}?layout=back4`);
+  await page.waitForFunction(() => window.orientationItems?.some((item) => item.autoReserve));
+  await page.getByRole('button', { name: /^Réserve/ }).first().click();
+  assert.equal(await page.getByRole('radio', { name: 'Le long du bord gauche' }).isDisabled(), true, 'No left wall, 4 m deep: 2,06 m is more than half of the side, refused');
+  state = await reserveState();
+  assert.equal(state.sides.left, true, 'Along the back wall the open left side is closed by a partition');
   assert.deepEqual(errors, []);
   console.log('Reserve orientation: along the back or the side wall, mirrored door, saved, reloaded and rebuilt for the BAT OK');
 } finally {
