@@ -21699,7 +21699,9 @@ function isAutomaticReserveItem(item = {}) {
 
 function applyReserveItemOverride(item, overrides = {}, width, depth, layout, carpetFootprintEnabled = true) {
   const override = overrides?.[item.id];
-  if (!override) return item;
+  // The override id is shared by every reserve size of a band: a position saved on a
+  // sliding 2/3 m² centre reserve must not pull a corner reserve off its catalogue placement.
+  if (!override || !isBackWallAdjustableReserveItem(item)) return item;
   return automaticReserveBackWallCandidate({
     ...item,
     userLocked: Boolean(override.userLocked),
