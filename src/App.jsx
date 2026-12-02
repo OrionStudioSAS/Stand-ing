@@ -97,6 +97,7 @@ import {
   configureReserveChildren, formatReserveMetres, isReservePowerSource, normalizeDegrees,
   refitReserveContents, reserveBuiltinChildren, reserveCatalogCategory, isReserveShelfUnit, reserveWorldToLocal, reserveDoorState, reserveEntryNeedsPower, reserveInterior,
   reserveLocalToWorld, reservePlacementAllowed, reservePlacementFromEntry, reserveDoorChild, applyReserveDoorChoice, reserveDoorFit, isReserveDoorChild, placeReserveOnBackWall,
+  reserveStructureBounds,
   mirrorReserveChildren, reserveOrientation, clampFloorContent, contentCenter, snapWallContent,
 } from './reserveConfigurator.js';
 import './signatureHeadInformation.css';
@@ -2272,9 +2273,31 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     }
     const autoReserveItem = sceneItems.find((item) => item.id === id && isAutomaticReserveItem(item));
     if (autoReserveItem) {
-      const editableItem = automaticReserveBackWallCandidate(autoReserveItem, patch, width, depth, layout);
-      const blockers = [...manualHydratedItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems].filter((item) => item.id !== id);
-      if (collidesWithScene(editableItem, blockers, id, width, depth)) return;
+      // Same rules as the reserve editor: open sides closed at most by half, a passage in front of the door,
+      // nothing of the stand in the way. Objects stored inside the reserve move with it.
+      const blockers = [...manualHydratedItems.filter((item) => !isReserveContentItem(item)), ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems].filter((item) => item.id !== id);
+      const evaluate = (x) => {
+        const candidate = automaticReserveBackWallCandidate(autoReserveItem, { ...patch, x }, width, depth, layout);
+        const closed = closeAutomaticReserveSides(candidate, width, depth, layout, availableCatalog);
+        const rule = reserveBackWallPosition(closed, width, depth, layout, availableCatalog)?.reason || '';
+        const result = { candidate, rule, blocked: Boolean(rule) || collidesWithScene(closed, blockers, id, width, depth) };
+        console.debug('RSVDBG', x, candidate.x, rule, result.blocked);
+        return result;
+      };
+      const requested = evaluate(Number(patch.x ?? autoReserveItem.x ?? 0));
+      let editableItem = requested.candidate;
+      if (requested.blocked) {
+        // A fast drag may jump past the limit: stop at the last place the reserve can stand on the way.
+        let reachable = Number(autoReserveItem.x || 0);
+        let beyond = Number(patch.x ?? reachable);
+        if (evaluate(reachable).blocked) return;
+        for (let step = 0; step < 14 && Math.abs(beyond - reachable) > 0.005; step += 1) {
+          const middle = (reachable + beyond) / 2;
+          if (evaluate(middle).blocked) beyond = middle; else reachable = middle;
+        }
+        if (requested.rule && placementMessage !== requested.rule) showPlacementMessage(requested.rule);
+        editableItem = evaluate(reachable).candidate;
+      }
       if (isSameSceneTransform(autoReserveItem, editableItem)) return;
       setReserveItemOverrides((current) => ({
         ...current,
@@ -18984,8 +19007,11 @@ function canDragAutomaticReserveItem(item = {}, canEditLockedItems = false) {
   return Boolean(item && isBackWallAdjustableReserveItem(item) && !itemUserLocked(item));
 }
 
+// Any reserve standing against the back wall slides along it (the side it leaves gets its own partition,
+// see closeAutomaticReserveSides). Older centre reserves without partition children keep their text rule.
 function isBackWallAdjustableReserveItem(item = {}) {
   if (!isAutomaticReserveItem(item)) return false;
+  if (normalizeDegrees(item.rotation || 0) === 0 && reserveStructureBounds(item.children || [])) return true;
   const text = normalizedItemText(item);
   const isCenterBack = text.includes('centre') && (text.includes('arriere') || text.includes('fond'));
   const isAllowedSize = /(?:^|\D)(?:2|3)\s*m(?:2|²)?(?:\D|$)/.test(text);
