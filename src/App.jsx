@@ -11179,6 +11179,7 @@ function surfaceColorOptionGroups(colors = [], selectedColor = {}, defaultColorI
 
 function SurfaceColorOptionCard({ title, iconSrc, info = '', description = '', colors, selectedColor, defaultColorId = '', area = 0, disabled = false, onSelect }) {
   const tr = useUiText();
+  const t = useT();
   const { selected, includedColors, optionalColors, optionTotal, fromPrice } = surfaceColorOptionGroups(colors, selectedColor, defaultColorId, area);
   const selectedId = normalizeColorId(selected.id);
   const colorLabel = (color) => `${color.name || ''}${color.code ? ` (${color.code})` : ''}`;
@@ -11206,7 +11207,10 @@ function SurfaceColorOptionCard({ title, iconSrc, info = '', description = '', c
       {description && <p className="surface-color-description">{tr(description)}</p>}
       {!!includedColors.length && (
         <div className="surface-color-group">
-          <small>{tr(`${includedColors.length} couleur${includedColors.length > 1 ? 's incluses' : ' incluse'}`)}</small>
+          <div className="wall-fabric-option-line">
+            <small>{tr(`${includedColors.length} couleur${includedColors.length > 1 ? 's incluses' : ' incluse'}`)}</small>
+            <em className="included">{t('color_included')}</em>
+          </div>
           {tr(swatches(includedColors, true))}
         </div>
       )}
@@ -11443,7 +11447,10 @@ function CarpetColorOptionCard({ colors, selectedColor, defaultColorId = '', are
         </div>
         {includedColors.length > 1 && (
           <>
-            <small>{tr(`${includedColors.length} couleurs incluses`)}</small>
+            <div className="wall-fabric-option-line">
+              <small>{tr(`${includedColors.length} couleurs incluses`)}</small>
+              <em className="included">{t('color_included')}</em>
+            </div>
             <div className="carpet-swatch-row" role="group" aria-label={tr("Couleurs de moquette incluses")}>
               {includedColors.map((color) => (
                 <button key={color.id} type="button" className={selectedDisplayColor.id === color.id ? 'active' : ''}
@@ -11522,7 +11529,10 @@ function FootprintColorOptionCard({ enabled, colors, selectedColor, defaultColor
         return (
           <section key={group.id} className="carpet-choice-section ground-section">
             <GroundOptionHeading title={tr("EMPREINTE MOQUETTE")} value={`${referenceColor?.name} (${referenceColor?.code})`} />
-            <small>{tr(`${includedColors.length || 1} couleur${(includedColors.length || 1) > 1 ? 's' : ''} incluse${(includedColors.length || 1) > 1 ? 's' : ''}`)}</small>
+            <div className="wall-fabric-option-line">
+              <small>{tr(`${includedColors.length || 1} couleur${(includedColors.length || 1) > 1 ? 's' : ''} incluse${(includedColors.length || 1) > 1 ? 's' : ''}`)}</small>
+              <em className="included">{t('color_included')}</em>
+            </div>
             <div className="carpet-swatch-row">
               {(includedColors.length ? includedColors : [referenceColor]).filter(Boolean).map((color) => (
                 <button
