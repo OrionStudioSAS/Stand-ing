@@ -18,7 +18,7 @@ import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Canvas, events as createSceneEvents, useFrame, useLoader, useThree } from '@react-three/fiber';
 import { Html, OrbitControls, Text } from '@react-three/drei';
-import { AmbientLight, Box3, BoxGeometry, BufferGeometry, Cache, CanvasTexture, CubeTexture, DirectionalLight, DoubleSide, Float32BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, LoadingManager, Material, Matrix4, Mesh, MOUSE, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Plane, Raycaster, RepeatWrapping, Scene, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer } from 'three';
+import { AmbientLight, Box3, BoxGeometry, BufferGeometry, Cache, CanvasTexture, CubeTexture, DirectionalLight, DoubleSide, EdgesGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, LinearFilter, LinearMipmapLinearFilter, LoadingManager, Material, Matrix4, Mesh, MOUSE, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Plane, Raycaster, RepeatWrapping, Scene, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
@@ -17667,7 +17667,8 @@ const reservePreviewPivot = [0, 0, 0.25];
 
 // Reserve partitions and door shown see-through (cloned materials, the stand view is untouched), so the objects
 // stored inside stay visible behind 2,50 m walls.
-const reserveSeeThroughOpacity = 0.22;
+// Low: a partition stacks several layers (panel, fabric on both faces), so a white appliance must still show through.
+const reserveSeeThroughOpacity = 0.08;
 function ReserveSeeThrough({ active = false }) {
   const scene = useThree((state) => state.scene);
   useFrame(() => {
@@ -17694,9 +17695,40 @@ function ReserveSeeThrough({ active = false }) {
   return null;
 }
 
+// Thin dark outline around the objects stored in the reserve (editor 3D view only): a white fridge stays readable
+// against white walls and a light carpet. Added once per mesh, removed with the view.
+const reserveOutlineMaterial = new LineBasicMaterial({ color: '#4b5565', transparent: true, opacity: 0.7 });
+function ReserveContentOutlines({ ids }) {
+  const scene = useThree((state) => state.scene);
+  const created = useRef([]);
+  useFrame(() => {
+    if (!ids.size) return;
+    scene.traverse((node) => {
+      if (!node.userData?.standSceneItem || !ids.has(node.userData.itemId)) return;
+      node.traverse((mesh) => {
+        if (!mesh.isMesh || mesh.userData.reserveOutline !== undefined) return;
+        const materials = [].concat(mesh.material).filter(Boolean);
+        const hidden = !materials.length || materials.every((material) => material.wireframe || material.depthTest === false || (material.transparent && Number(material.opacity) < 0.05));
+        if (hidden || !mesh.geometry?.attributes?.position) { mesh.userData.reserveOutline = null; return; }
+        const lines = new LineSegments(new EdgesGeometry(mesh.geometry, 32), reserveOutlineMaterial);
+        lines.raycast = () => {};
+        mesh.add(lines);
+        mesh.userData.reserveOutline = lines;
+        created.current.push(lines);
+      });
+    });
+  });
+  useEffect(() => () => {
+    created.current.forEach((lines) => { lines.parent?.remove(lines); lines.geometry.dispose(); });
+    created.current = [];
+  }, []);
+  return null;
+}
+
 function ReserveEditorPreview3D({ reserve, contents = [], selectedKey = '', full = false, onSelect, pickerRef = null, dragging = false, seeThrough = false }) {
   const context = useContext(ReservePreviewContext);
   const contentItems = useMemo(() => (context && reserve ? context.makeContentItems(contents, reserve) : []), [context, reserve, contents]);
+  const contentIds = useMemo(() => new Set(contentItems.map((item) => item.id)), [contentItems]);
   const items = useMemo(() => (reserve ? [reserve, ...contentItems] : []), [reserve, contentItems]);
   const frame = useMemo(() => {
     const bounds = (reserve && itemHardCollisionBox(reserve, 0)) || { minX: -1, maxX: 1, minZ: -1, maxZ: 1 };
@@ -17743,6 +17775,7 @@ function ReserveEditorPreview3D({ reserve, contents = [], selectedKey = '', full
       </Suspense>
       <ReservePreviewCameraFrame position={frame.position} target={frame.center} />
       <ReserveSeeThrough active={seeThrough} />
+      <ReserveContentOutlines ids={contentIds} />
       {full && <ReservePreviewPicker reserve={reserve} pickerRef={pickerRef} pivot={reservePreviewPivot} />}
       <OrbitControls
         makeDefault
