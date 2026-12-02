@@ -97,7 +97,7 @@ import {
   configureReserveChildren, formatReserveMetres, isReservePowerSource, normalizeDegrees,
   refitReserveContents, reserveBuiltinChildren, reserveCatalogCategory, isReserveShelfUnit, reserveWorldToLocal, reserveDoorState, reserveEntryNeedsPower, reserveInterior,
   reserveLocalToWorld, reservePlacementAllowed, reservePlacementFromEntry, reserveDoorChild, applyReserveDoorChoice, reserveDoorFit, isReserveDoorChild, placeReserveOnBackWall,
-  reserveStructureBounds, isReserveStructuralChild,
+  reserveStructureBounds, isReserveStructuralChild, childFootprint,
   mirrorReserveChildren, reserveOrientation, clampFloorContent, contentCenter, snapWallContent,
 } from './reserveConfigurator.js';
 import './signatureHeadInformation.css';
@@ -17669,26 +17669,63 @@ const reservePreviewPivot = [0, 0, 0.25];
 // stored inside stay visible behind 2,50 m walls.
 // Low: a partition stacks several layers (panel, fabric on both faces), so a white appliance must still show through.
 const reserveSeeThroughOpacity = 0.08;
-function ReserveSeeThrough({ active = false }) {
+// Light outline kept on the see-through partitions and door panel, so the reserve keeps its shape.
+const reserveStructureEdgeMaterial = new LineBasicMaterial({ color: '#6b7686', transparent: true, opacity: 0.55, depthWrite: false });
+const reserveShelfSeeThroughOpacity = 0.28;
+
+function reserveSeeThroughMaterial(material, active, opacity) {
+  if (!material) return material;
+  const seeThrough = material.userData?.reserveSeeThrough;
+  if (!active) return seeThrough ? material.userData.reserveOriginal : material;
+  if (seeThrough) return material;
+  const clone = material.clone();
+  clone.userData = { ...(material.userData || {}), reserveSeeThrough: true, reserveOriginal: material };
+  clone.transparent = true;
+  clone.opacity = Math.min(Number(material.opacity ?? 1), opacity);
+  clone.depthWrite = false;
+  return clone;
+}
+
+// Edges only on large panels (partitions, door leaf, fabric), not on handles and hinges.
+function reserveStructureEdges(mesh) {
+  if (mesh.userData.reserveEdges !== undefined) return mesh.userData.reserveEdges;
+  mesh.userData.reserveEdges = null;
+  const geometry = mesh.geometry;
+  if (!geometry?.attributes?.position) return null;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const size = new Vector3();
+  geometry.boundingBox.getSize(size).multiply(mesh.getWorldScale(new Vector3()));
+  const large = [size.x, size.y, size.z].filter((value) => Math.abs(value) > 0.4).length >= 2;
+  const visibleMaterial = [].concat(mesh.material).some((material) => material && !(material.transparent && Number(material.userData?.reserveOriginal?.opacity ?? material.opacity) < 0.05));
+  if (!large || !visibleMaterial) return null;
+  const lines = new LineSegments(new EdgesGeometry(geometry, 40), reserveStructureEdgeMaterial);
+  lines.raycast = () => {};
+  lines.renderOrder = 2;
+  mesh.add(lines);
+  mesh.userData.reserveEdges = lines;
+  return lines;
+}
+
+// active: partitions, door and their fabric see-through, with a light outline.
+// shelfIds: shelf units with an object stored underneath (a fridge under the "Bloc 3 Étagères") see-through too.
+function ReserveSeeThrough({ active = false, shelfIds = null }) {
   const scene = useThree((state) => state.scene);
   useFrame(() => {
     scene.traverse((node) => {
-      if (!node.userData?.reserveStructure) return;
+      const structure = node.userData?.reserveStructure;
+      const shelf = node.userData?.reserveShelfId;
+      if (!structure && !shelf) return;
+      const on = structure ? active : Boolean(active && shelfIds?.has(shelf));
+      const opacity = structure ? reserveSeeThroughOpacity : reserveShelfSeeThroughOpacity;
       node.traverse((mesh) => {
         if (!mesh.isMesh) return;
-        const swap = (material) => {
-          if (!material) return material;
-          const seeThrough = material.userData?.reserveSeeThrough;
-          if (!active) return seeThrough ? material.userData.reserveOriginal : material;
-          if (seeThrough) return material;
-          const clone = material.clone();
-          clone.userData = { ...(material.userData || {}), reserveSeeThrough: true, reserveOriginal: material };
-          clone.transparent = true;
-          clone.opacity = Math.min(Number(material.opacity ?? 1), reserveSeeThroughOpacity);
-          clone.depthWrite = false;
-          return clone;
-        };
-        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+        mesh.material = Array.isArray(mesh.material)
+          ? mesh.material.map((material) => reserveSeeThroughMaterial(material, on, opacity))
+          : reserveSeeThroughMaterial(mesh.material, on, opacity);
+        if (structure) {
+          const edges = on ? reserveStructureEdges(mesh) : mesh.userData.reserveEdges;
+          if (edges) edges.visible = on;
+        }
       });
     });
   });
@@ -17729,6 +17766,21 @@ function ReserveEditorPreview3D({ reserve, contents = [], selectedKey = '', full
   const context = useContext(ReservePreviewContext);
   const contentItems = useMemo(() => (context && reserve ? context.makeContentItems(contents, reserve) : []), [context, reserve, contents]);
   const contentIds = useMemo(() => new Set(contentItems.map((item) => item.id)), [contentItems]);
+  // Shelf units with a floor object stored underneath (their footprint holds its centre).
+  const occupiedShelfIds = useMemo(() => {
+    const shelves = (reserve?.children || []).filter(isReserveShelfUnit);
+    const ids = new Set();
+    if (!shelves.length) return ids;
+    contentItems.forEach((item) => {
+      if (item.options?.reserveContent?.mount === 'wall') return;
+      const local = reserveWorldToLocal(reserve, { x: item.x, z: item.z });
+      shelves.forEach((shelf) => {
+        const box = childFootprint(shelf);
+        if (local.x >= box.minX && local.x <= box.maxX && local.z >= box.minZ && local.z <= box.maxZ) ids.add(shelf.id);
+      });
+    });
+    return ids;
+  }, [reserve, contentItems]);
   const items = useMemo(() => (reserve ? [reserve, ...contentItems] : []), [reserve, contentItems]);
   const frame = useMemo(() => {
     const bounds = (reserve && itemHardCollisionBox(reserve, 0)) || { minX: -1, maxX: 1, minZ: -1, maxZ: 1 };
@@ -17774,7 +17826,7 @@ function ReserveEditorPreview3D({ reserve, contents = [], selectedKey = '', full
         />
       </Suspense>
       <ReservePreviewCameraFrame position={frame.position} target={frame.center} />
-      <ReserveSeeThrough active={seeThrough} />
+      <ReserveSeeThrough active={seeThrough} shelfIds={occupiedShelfIds} />
       <ReserveContentOutlines ids={contentIds} />
       {full && <ReservePreviewPicker reserve={reserve} pickerRef={pickerRef} pivot={reservePreviewPivot} />}
       <OrbitControls
@@ -22662,7 +22714,7 @@ function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standD
       {isSignatureArchItem(item) && <SignatureArchFootprint item={item} standDepth={standDepth} />}
       {item.children?.map((child) => (
         <group key={child.id} position={[child.x || 0, groupChildRenderY(child), child.z || 0]} rotation={[0, ((child.rotation || 0) * Math.PI) / 180, 0]}
-          userData={isReserveSceneItem(item) && isReserveStructuralChild(child) ? { reserveStructure: true } : undefined}>
+          userData={!isReserveSceneItem(item) ? undefined : isReserveStructuralChild(child) ? { reserveStructure: true } : isReserveShelfUnit(child) ? { reserveShelfId: child.id } : undefined}>
           <SceneItemContent item={reserveChildWithFinish(child, item)} selected={false} hovered={hovered} dragging={dragging} visualContext={visualContext} />
         </group>
       ))}
