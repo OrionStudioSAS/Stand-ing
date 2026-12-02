@@ -2280,9 +2280,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
         const candidate = automaticReserveBackWallCandidate(autoReserveItem, { ...patch, x }, width, depth, layout);
         const closed = closeAutomaticReserveSides(candidate, width, depth, layout, availableCatalog);
         const rule = reserveBackWallPosition(closed, width, depth, layout, availableCatalog)?.reason || '';
-        const result = { candidate, rule, blocked: Boolean(rule) || collidesWithScene(closed, blockers, id, width, depth) };
-        console.debug('RSVDBG', x, candidate.x, rule, result.blocked);
-        return result;
+        return { candidate, rule, blocked: Boolean(rule) || collidesWithScene(closed, blockers, id, width, depth) };
       };
       const requested = evaluate(Number(patch.x ?? autoReserveItem.x ?? 0));
       let editableItem = requested.candidate;

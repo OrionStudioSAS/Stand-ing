@@ -301,13 +301,16 @@ test('Automatic back-wall reserves cannot be moved into a full head', () => {
     automaticReserveBackWallCandidate: (item, patch) => ({ ...item, ...patch }),
     pickReserveItemOverride: (item) => ({ x: item.x, z: item.z }),
     setReserveItemOverrides: (update) => { overrides = update(overrides); },
+    closeAutomaticReserveSides: (item) => item, reserveBackWallPosition: () => null, isReserveContentItem: () => false,
+    availableCatalog: [], placementMessage: '', showPlacementMessage: () => {},
   });
   loadFunction('isSameSceneTransform', context);
   const start = source.indexOf('  const updateItem = (id, patch) => {');
   const end = source.indexOf('    setItems((current) => {\n      const visibleCurrent', start);
   vm.runInContext(`${source.slice(start, end)}\n};`, context);
+  // Dragged into the head, the reserve stops at the last free place before it (a fast drag may jump past it).
   vm.runInContext("updateItem('reserve', { x: 0.3 })", context);
-  assert.deepEqual(overrides, {});
+  assert.ok(overrides.reserve.x >= 0.2 && overrides.reserve.x < 0.3, `Stopped before the head: ${overrides.reserve.x}`);
   vm.runInContext("updateItem('reserve', { x: 0.2 })", context);
   assert.equal(overrides.reserve.x, 0.2);
 });
