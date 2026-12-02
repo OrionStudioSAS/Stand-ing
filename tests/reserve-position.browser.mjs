@@ -79,15 +79,17 @@ try {
   await page.getByRole('button', { name: /^Réserve/ }).first().click();
   await openEditor();
   const position = page.locator('.rsv-position');
-  assert.equal(await position.getByRole('button', { name: 'Contre le mur gauche' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await position.getByRole('button', { name: 'Coller à gauche' }).getAttribute('aria-pressed'), 'true');
+  assert.match(await position.locator('.rsv-section-value').innerText(), /^Contre le mur gauche$/);
   assert.equal(await page.getByRole('button', { name: /^Coin arrière droit/ }).isDisabled(), false, 'The right corner is offered although the stand has no right wall');
-  await position.getByRole('button', { name: 'Centrée' }).click();
+  await position.getByRole('button', { name: 'Centrer' }).click();
   await position.getByText('Cloison de 1,00 m ajoutée côté gauche pour fermer la réserve.').waitFor();
-  assert.match(await position.locator('.rsv-section-value').innerText(), /^À 1,97 m du mur gauche$/);
+  assert.match(await position.locator('.rsv-section-value').innerText(), /^Centrée$/);
+  assert.equal(await position.locator('.rsv-position-gap').count(), 2, 'Both gaps shown on the wall track');
   await position.getByRole('button', { name: 'Décaler de 10 cm vers la gauche' }).click();
   assert.match(await position.locator('.rsv-section-value').innerText(), /^À 1,87 m du mur gauche$/);
   // The door is on the right side: against the right edge it could not be opened.
-  await position.getByRole('button', { name: 'Contre le bord droit' }).click();
+  await position.getByRole('button', { name: 'Coller à droite' }).click();
   await page.getByText('La porte de la réserve donnerait sur le bord droit du stand : laissez au moins 80 cm devant.').waitFor();
   assert.match(await position.locator('.rsv-section-value').innerText(), /^À 1,87 m du mur gauche$/, 'Refused: the reserve stays where it was');
   await page.getByRole('button', { name: 'Valider', exact: true }).click();

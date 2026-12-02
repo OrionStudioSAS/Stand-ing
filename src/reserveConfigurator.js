@@ -196,8 +196,8 @@ export function reserveDoorSlots(children = []) {
   const interior = reserveInterior(children);
   if (!interior) return [];
   return reserveSegments(children)
-    // Partitions added when the reserve leaves a stand wall are not door slots (they follow its position).
-    .filter((segment) => segment.kind === 'door' || (Math.abs(segment.length - 1) <= 0.12 && !segment.child.generatedPartition))
+    // Partitions added when the reserve leaves a stand wall are door slots too (see placeDoorOnAddedPartition).
+    .filter((segment) => segment.kind === 'door' || Math.abs(segment.length - 1) <= 0.12)
     .map((segment) => {
       const side = segmentSide(segment, interior);
       return { ...segment, side, normal: outwardNormals[side] };
@@ -995,10 +995,39 @@ function composePartition(length, modules = []) {
   return totals.length ? [...best[totals[0]]].sort((a, b) => b.cm - a.cm) : null;
 }
 
+// Children as authored (and configured): what closing the sides changed is undone (moved builtins, the door set
+// on an added partition), so closing can always start again from the same reserve.
 function restoreShiftedBuiltin(child) {
+  if (child.sideDoorOriginal) return child.sideDoorOriginal;
   if (!child.sideShiftFrom) return child;
   const { sideShiftFrom, ...rest } = child;
-  return { ...rest, x: sideShiftFrom.x, z: sideShiftFrom.z };
+  return { ...rest, x: sideShiftFrom.x, z: sideShiftFrom.z, ...(sideShiftFrom.rotation !== undefined ? { rotation: sideShiftFrom.rotation } : {}) };
+}
+
+function markShifted(before, after) {
+  const previous = new Map(before.map((child) => [child.id, child]));
+  return after.map((child) => {
+    const old = previous.get(child.id);
+    if (!old || child.sideShiftFrom || isReserveStructuralChild(child) || child.generatedPartition) return child;
+    const moved = Math.abs(Number(old.x || 0) - Number(child.x || 0)) > 1e-6 || Math.abs(Number(old.z || 0) - Number(child.z || 0)) > 1e-6
+      || Number(old.rotation || 0) !== Number(child.rotation || 0);
+    return moved ? { ...child, sideShiftFrom: { x: Number(old.x || 0), z: Number(old.z || 0), rotation: old.rotation } } : child;
+  });
+}
+
+// The door set on a partition added when the reserve left a stand wall (its slot id names that partition):
+// moved there once the partition exists, its model following the chosen opening and handle; hooks hanging there
+// move to another partition. Without that partition (the reserve back against the wall) the door stays put.
+function placeDoorOnAddedPartition(children = [], door = null, catalogEntries = []) {
+  const slot = door?.slot || '';
+  if (!slot || !children.some((child) => child.generatedPartition && child.id === slot)) return children;
+  const original = reserveDoorChild(children);
+  if (!original) return children;
+  const options = { doorOpening: door.doorOpening, handleOrientation: door.handleOrientation };
+  const moved = moveReserveDoor(children, slot).map((child) => (child.id === original.id ? { ...child, sideDoorOriginal: original } : child));
+  const chosen = applyReserveDoorChoice(moved, options, door.catalogEntries || catalogEntries)
+    .map((child) => (child.id === original.id && !child.sideDoorOriginal ? { ...child, sideDoorOriginal: original } : child));
+  return markShifted(chosen, relocateBlockedWallBuiltins(chosen, options));
 }
 
 // Adds the partitions a back-wall reserve needs on its open left/right sides. A side leaning on a stand wall
@@ -1026,11 +1055,18 @@ export function closeReserveSides(children = [], placement = {}, catalogEntries 
       .filter((segment) => segment.orientation === 'x' && segmentSide(segment, interior) === 'front' && segment.min <= edge + SIDE_SNAP && segment.max >= edge - SIDE_SNAP)
       .sort((a, b) => Math.abs((side === 'left' ? a.min : a.max) - edge) - Math.abs((side === 'left' ? b.min : b.max) - edge))[0];
     const start = interior.minZ;
-    const end = corner ? (corner.kind === 'door' ? corner.line - RESERVE_DOOR_OFFSET + RESERVE_WALL / 2 : corner.line - RESERVE_WALL / 2) : null;
-    const pieces = corner ? composePartition(end - start, modules) : null;
-    if (!pieces) { result.open.push(side); return; }
     const inward = side === 'left' ? 1 : -1;
-    const axis = corner.kind === 'door' ? edge - inward * RESERVE_WALL / 2 : edge + inward * RESERVE_WALL / 2;
+    // Two ways to meet the front corner: inside it (up to its inner face) or outside it (up to its outer face).
+    // Catalogue reserves put the side inside a front partition and outside a door panel; when the door was moved
+    // away, the partition taking its place stands on the panel axis and the side must run past it instead.
+    // The first layout the catalogue modules can build is used.
+    const frontAxis = corner ? (corner.kind === 'door' ? corner.line - RESERVE_DOOR_OFFSET : corner.line) : 0;
+    const inside = { axis: edge + inward * RESERVE_WALL / 2, end: frontAxis - RESERVE_WALL / 2 };
+    const outside = { axis: edge - inward * RESERVE_WALL / 2, end: frontAxis + RESERVE_WALL / 2 };
+    const layouts = !corner ? [] : corner.kind === 'door' ? [outside, inside] : [inside, outside];
+    const fit = layouts.map((option) => ({ ...option, pieces: composePartition(option.end - start, modules) })).find((option) => option.pieces);
+    if (!fit) { result.open.push(side); return; }
+    const { axis, pieces } = fit;
     let cursor = start;
     const generated = pieces.map((module, index) => {
       const template = module.entry;
@@ -1068,7 +1104,7 @@ export function closeReserveSides(children = [], placement = {}, catalogEntries 
     ];
     result.added.push({ side, length: round(cursor - start), pieces: generated.length });
   });
-  result.children = next;
+  result.children = placeDoorOnAddedPartition(next, placement.door, catalogEntries);
   return result;
 }
 
@@ -1109,7 +1145,7 @@ function shiftBounds(bounds, x = 0, z = 0) {
 // Sets a reserve against the back wall at x (stand frame; without x, in its corner: 'left', 'right' or centred),
 // closes the sides it no longer leans on, keeps it on the stand floor and checks the open-side rule.
 // z is the reserve's own position when known (its group origin), otherwise its partitions touch the back wall.
-export function placeReserveOnBackWall(children = [], { stand = {}, x = null, z = null, corner = '', catalogEntries = [] } = {}) {
+export function placeReserveOnBackWall(children = [], { stand = {}, x = null, z = null, corner = '', catalogEntries = [], door = null } = {}) {
   const authored = (children || []).filter((child) => !child.generatedPartition).map(restoreShiftedBuiltin);
   const raw = reserveStructureBounds(authored);
   if (!raw) return null;
@@ -1120,7 +1156,7 @@ export function placeReserveOnBackWall(children = [], { stand = {}, x = null, z 
   let closing = null;
   let bounds = null;
   for (let pass = 0; pass < 3; pass += 1) {
-    closing = closeReserveSides(authored, { x: posX, stand }, catalogEntries);
+    closing = closeReserveSides(authored, { x: posX, stand, door }, catalogEntries);
     bounds = reserveStructureBounds(closing.children);
     const low = inner.minX - bounds.minX;
     const high = inner.maxX - bounds.maxX;

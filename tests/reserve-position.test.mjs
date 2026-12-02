@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  closeReserveSides, mirrorReserveChildren, placeReserveOnBackWall, reserveClosedSides, reserveDoorSlots, reserveInterior,
+  closeReserveSides, mirrorReserveChildren, moveReserveDoor, placeReserveOnBackWall, reserveClosedSides, reserveDoorSlots, reserveInterior,
   reserveStructureBounds, standInnerBounds,
 } from '../src/reserveConfigurator.js';
 
@@ -46,7 +46,7 @@ test('moved away from the wall, the open side gets a partition inside the front 
   near(interior.width, 1.88, 'The new partition takes 6 cm inside');
   const shelves = placed.children.find((child) => child.id === 'shelves');
   near(shelves.x, -1.275, 'The shelves standing there move inwards');
-  assert.ok(!reserveDoorSlots(placed.children).some((slot) => slot.child.generatedPartition), 'The added partition is not a door slot');
+  assert.ok(reserveDoorSlots(placed.children).some((slot) => slot.child.generatedPartition), 'The added partition can take the door');
   near(reserveStructureBounds(placed.children).minX, -1.5, 'The outline does not change');
 });
 
@@ -119,4 +119,34 @@ test('the door keeps a passage in front of it', () => {
   assert.match(placed.reason, /porte de la réserve donnerait sur le mur droit/);
   const inner = standInnerBounds(stand('u', 3, 3));
   near(placed.bounds.maxX, inner.maxX, 'Stopped by the stand wall');
+});
+
+test('with the door moved to the far side, the open side is still closed (past the partition that took the door’s place)', () => {
+  // Along the left wall, door on the façade; the door then goes to the right side partitions.
+  const turned = mirrorReserveChildren(reserve, 'left', []);
+  const target = reserveDoorSlots(turned).find((slot) => slot.side === 'right' && slot.kind !== 'door');
+  const moved = moveReserveDoor(turned, target.id);
+  const result = closeReserveSides(moved, { x: 0 });
+  assert.deepEqual(result.open, []);
+  assert.deepEqual(result.added, [{ side: 'left', length: 2, pieces: 2 }]);
+  assert.equal(reserveInterior(result.children).sides.left, true);
+});
+
+test('the door can go on a partition added when the reserve left the stand wall', () => {
+  const corner = placeReserveOnBackWall(reserve, { stand: stand('left'), corner: 'left' });
+  const away = placeReserveOnBackWall(reserve, { stand: stand('left'), x: corner.x + 1 });
+  const slot = reserveDoorSlots(away.children).find((entry) => entry.child.generatedPartition);
+  assert.ok(slot, 'The added partition is offered for the door');
+  assert.equal(slot.side, 'left');
+  const placed = placeReserveOnBackWall(reserve, { stand: stand('left'), x: corner.x + 1, door: { slot: slot.id, doorOpening: 'pull', handleOrientation: 'right' } });
+  const doors = reserveDoorSlots(placed.children).filter((entry) => entry.kind === 'door');
+  assert.equal(doors.length, 1, 'Still a single door');
+  assert.equal(doors[0].side, 'left', 'The door is on the added partition');
+  assert.equal(reserveInterior(placed.children).sides.right, true, 'Its old place is closed by the partition');
+  assert.equal(placed.fits, true, 'A passage stays in front of it');
+  // Back against the wall, the added partition goes: the door returns to its own place.
+  const back = placeReserveOnBackWall(placed.children, { stand: stand('left'), corner: 'left', door: { slot: slot.id } });
+  assert.deepEqual(back.children, reserve);
+  // Too close to the wall for the door on that side.
+  assert.equal(placeReserveOnBackWall(reserve, { stand: stand('left'), x: corner.x + 0.4, door: { slot: slot.id } }).fits, false);
 });

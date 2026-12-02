@@ -95,6 +95,19 @@ function worldBoundsOf(reserveItem, local) {
   };
 }
 
+function useMediaQuery(query) {
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.(query).matches));
+  useEffect(() => {
+    const list = window.matchMedia?.(query);
+    if (!list) return undefined;
+    const update = () => setMatches(list.matches);
+    update();
+    list.addEventListener?.('change', update);
+    return () => list.removeEventListener?.('change', update);
+  }, [query]);
+  return matches;
+}
+
 function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   useEffect(() => {
@@ -899,6 +912,9 @@ export function ReserveQuickView({
           <span className="rsv-quick-plan-cta"><Layers size={13} /> {tr('Personnaliser')}</span>
           <span className="rsv-quick-plan-caption"><DoorOpen size={12} /> {summary.caption}</span>
         </button>
+      )}
+      {structure?.interior && !disabled && Math.abs(Number(reserve?.rotation || 0)) < 1 && (
+        <p className="rsv-quick-tip"><ArrowLeftRight size={13} /> {tr('Glissez la réserve dans la scène pour la déplacer le long du fond.')}</p>
       )}
 
       <strong className="reserve-choice-title">{tr('Taille')}</strong>
@@ -1770,9 +1786,13 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
 
   // Free canvas areas around the floating 3D preview, toolbar, legend and hint.
   const hasPreview3D = Boolean(model.Preview3D);
-  const planSafeAreas = useMemo(() => (hasPreview3D && view === 'plan'
+  // On phones the plan is short: no 3D thumbnail over it (the 3D button stays in the toolbar).
+  const compactScreen = useMediaQuery('(max-width: 980px)');
+  const planSafeAreas = useMemo(() => (compactScreen
+    ? [{ left: 12, top: 56, right: 12, bottom: 48 }]
+    : hasPreview3D && view === 'plan'
     ? [{ left: 318, top: 66, right: 28, bottom: 62 }, { left: 28, top: 208, right: 28, bottom: 62 }]
-    : [{ left: 28, top: 66, right: 28, bottom: 62 }]), [hasPreview3D, view]);
+    : [{ left: 28, top: 66, right: 28, bottom: 62 }]), [compactScreen, hasPreview3D, view]);
   const doorState = structure?.door || null;
   // Floor objects (included or added) standing where the door leaf swings.
   const doorBlockers = useMemo(() => {
@@ -1890,6 +1910,8 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
                   }}
                 >
                   <Preview3D
+                    // While furnishing, partitions and door are see-through: objects stay visible behind 2,50 m walls.
+                    seeThrough={step === 'layout'}
                     reserve={preview3DReserve}
                     contents={drag?.candidate ? planContents : draft.contents}
                     selectedKey={selectedKey}
@@ -1951,7 +1973,9 @@ export function ReserveEditorModal({ model, initialStep = 'structure', initialSe
             <div className="rsv-hint" key={`${step}-${view}-${drag ? 'drag' : ghost ? 'ghost' : ''}`}>
               {view === '3d' ? <><RotateCw size={13} /> <b>{tr('Glisser')}</b> {tr('pour tourner')} · <b>{tr('Molette')}</b> {tr('pour zoomer')} · <b>{tr('Glisser un objet')}</b> {tr('pour le déplacer')}</>
                 : ghost ? <><b>{tr('Relâchez')}</b> {tr('pour déposer')} · <b>{tr('Échap')}</b> {tr('pour annuler')}</>
-                  : step === 'structure' ? <><Eye size={13} /> {tr('Survolez une option pour la prévisualiser sur le plan')}</>
+                  : step === 'structure' ? (settledBuilt?.position && !readOnly
+                    ? <><ArrowLeftRight size={13} /> <b>{tr('Glissez la réserve')}</b> {tr('pour la déplacer le long du fond')}</>
+                    : <><Eye size={13} /> {tr('Survolez une option pour la prévisualiser sur le plan')}</>)
                     : step === 'door' ? <><ArrowLeftRight size={13} /> {tr('Cliquez un mur en pointillés pour y déplacer la porte')}</>
                       : <><b>{tr('Glisser')}</b> {tr('déplacer')} · <b>R</b> {tr('pivoter')} · <b>{tr('Suppr')}</b> {tr('supprimer')} · <b>⌘Z</b> {tr('annuler')}</>}
             </div>
@@ -2249,7 +2273,7 @@ const POSITION_STEP = 0.1;
 // Where the reserve stands along the back wall: one-tap positions, 10 cm nudges, the partitions added and the
 // open-side rule. Dragging the reserve on the stand plan does the same.
 function ReservePositionSection({ tr, readOnly, position, onMove }) {
-  const { gaps, walls, added = [], sides = [] } = position;
+  const { gaps, walls, added = [], sides = [], bounds } = position;
   const room = gaps.left + gaps.right;
   if (room < 0.05) return null;
   const flush = (side) => gaps[side] < 0.01;
@@ -2257,29 +2281,43 @@ function ReservePositionSection({ tr, readOnly, position, onMove }) {
   const edgeName = (side) => `${walls[side] ? 'mur' : 'bord'} ${SIDE_WORDS[side]}`;
   const value = flush('left') ? `Contre le ${edgeName('left')}`
     : flush('right') ? `Contre le ${edgeName('right')}`
+    : centred ? 'Centrée'
     : `À ${formatReserveMetres(gaps.left)} m du ${edgeName('left')}`;
-  const choices = [
-    { id: 'left', label: `Contre le ${edgeName('left')}`, active: flush('left'), x: position.x - gaps.left - 1 },
-    { id: 'center', label: 'Centrée', active: centred && !flush('left') && !flush('right'), x: position.x + (gaps.right - gaps.left) / 2 },
-    { id: 'right', label: `Contre le ${edgeName('right')}`, active: flush('right'), x: position.x + gaps.right + 1 },
+  const reserveWidth = Math.max(0.1, Number(bounds?.maxX - bounds?.minX) || 1);
+  const total = gaps.left + reserveWidth + gaps.right;
+  const percent = (metres) => `${Math.max(0, Math.min(100, (metres / total) * 100))}%`;
+  const quick = [
+    { id: 'left', label: 'Coller à gauche', active: flush('left'), x: position.x - gaps.left - 1, toast: `Réserve contre le ${edgeName('left')}` },
+    { id: 'center', label: 'Centrer', active: centred && !flush('left') && !flush('right'), x: position.x + (gaps.right - gaps.left) / 2, toast: 'Réserve centrée' },
+    { id: 'right', label: 'Coller à droite', active: flush('right'), x: position.x + gaps.right + 1, toast: `Réserve contre le ${edgeName('right')}` },
   ];
   const closed = sides.filter((entry) => entry.closed > 0);
   return (
     <section className="rsv-section rsv-position">
-      <header><h3>{tr('Position sur le mur du fond')}</h3><span className="rsv-section-value">{tr(value)}</span></header>
-      <div className="rsv-chips" role="group" aria-label={tr('Position de la réserve')}>
-        {choices.map((choice) => (
-          <button key={choice.id} type="button" className={choice.active ? 'active' : ''} aria-pressed={choice.active} disabled={readOnly}
-            onClick={() => onMove(choice.x, `Réserve ${choice.id === 'center' ? 'centrée' : 'contre le ' + edgeName(choice.id)}`)}>
-            {tr(choice.label)}
-          </button>
-        ))}
+      <header><h3>{tr('Position sur le fond')}</h3><span className="rsv-section-value">{tr(value)}</span></header>
+      <div className="rsv-position-card">
+        <div className="rsv-position-row">
+          <button type="button" className="rsv-position-step" disabled={readOnly || flush('left')} onClick={() => onMove(position.x - POSITION_STEP)} aria-label={tr('Décaler de 10 cm vers la gauche')} title={tr('10 cm vers la gauche')}><ChevronLeft size={16} /></button>
+          {/* The back wall seen from the aisle: stand walls are solid, open sides dashed, the reserve in blue. */}
+          <div className="rsv-position-track" aria-hidden="true">
+            <span className={`rsv-position-edge left${walls.left ? ' wall' : ''}`} />
+            <span className="rsv-position-reserve" style={{ left: percent(gaps.left), width: percent(reserveWidth) }} />
+            {gaps.left > 0.05 && <span className="rsv-position-gap" style={{ left: 0, width: percent(gaps.left) }}>{formatReserveMetres(gaps.left)} m</span>}
+            {gaps.right > 0.05 && <span className="rsv-position-gap" style={{ right: 0, width: percent(gaps.right) }}>{formatReserveMetres(gaps.right)} m</span>}
+            <span className={`rsv-position-edge right${walls.right ? ' wall' : ''}`} />
+          </div>
+          <button type="button" className="rsv-position-step" disabled={readOnly || flush('right')} onClick={() => onMove(position.x + POSITION_STEP)} aria-label={tr('Décaler de 10 cm vers la droite')} title={tr('10 cm vers la droite')}><ChevronRight size={16} /></button>
+        </div>
+        <div className="rsv-position-quick" role="group" aria-label={tr('Position de la réserve')}>
+          {quick.map((choice) => (
+            <button key={choice.id} type="button" className={choice.active ? 'active' : ''} aria-pressed={choice.active} disabled={readOnly || choice.active}
+              onClick={() => onMove(choice.x, choice.toast)}>
+              {tr(choice.label)}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="rsv-nudge" role="group" aria-label={tr('Décaler la réserve')}>
-        <button type="button" disabled={readOnly || flush('left')} onClick={() => onMove(position.x - POSITION_STEP)} aria-label={tr('Décaler de 10 cm vers la gauche')}><ChevronLeft size={14} />{tr('10 cm')}</button>
-        <span>{tr('Ou faites glisser la réserve sur le plan')}</span>
-        <button type="button" disabled={readOnly || flush('right')} onClick={() => onMove(position.x + POSITION_STEP)} aria-label={tr('Décaler de 10 cm vers la droite')}>{tr('10 cm')}<ChevronRight size={14} /></button>
-      </div>
+      <p className="rsv-inline-note"><ArrowLeftRight size={13} /> {tr('Vous pouvez aussi faire glisser la réserve sur le plan ou dans la scène.')}</p>
       {added.map((entry) => (
         <p key={entry.side} className="rsv-inline-note">
           <Info size={13} /> {tr(`Cloison de ${formatReserveMetres(entry.length)} m ajoutée côté ${SIDE_WORDS[entry.side]} pour fermer la réserve.`)}

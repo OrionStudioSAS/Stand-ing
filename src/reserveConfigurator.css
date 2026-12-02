@@ -1466,7 +1466,7 @@ kbd {
   .rsv-modal { width: 100%; height: 100dvh; border-radius: 0; }
   .rsv-modal-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 46dvh) minmax(0, 1fr); }
   .rsv-panel { border-left: 0; border-top: 1px solid var(--rsv-line); }
-  .rsv-preview3d.is-mini { width: 168px; height: 112px; top: 64px; left: 10px; }
+  .rsv-preview3d.is-mini { display: none; }
   .rsv-hint { max-width: calc(100% - 24px); font-size: 11.5px; bottom: 10px; }
   .rsv-toolbar { top: 10px; max-width: calc(100% - 20px); overflow-x: auto; }
   .rsv-modal-head { padding: 10px 12px; gap: 10px; }
@@ -1484,15 +1484,47 @@ kbd {
 .rsv-notice.compact { padding-right: 12px; }
 
 /* Reserve position along the back wall */
-.rsv-nudge { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.rsv-nudge span { flex: 1; text-align: center; color: var(--rsv-muted); font-size: 12px; }
-.rsv-nudge button {
-  display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 10px;
-  border: 1px solid var(--rsv-line); border-radius: 9px; background: #fff; color: var(--rsv-text); font-weight: 700; font-size: 12px;
+.rsv-position-card { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--rsv-line); border-radius: 12px; background: #fff; }
+.rsv-position-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; align-items: center; gap: 10px; }
+.rsv-position-step {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--rsv-line); border-radius: 10px;
+  background: #fff; color: var(--rsv-ink); transition: border-color 0.18s, background 0.18s, transform 0.18s var(--rsv-ease);
 }
-.rsv-nudge button:hover:not(:disabled) { border-color: #a9bbd9; }
-.rsv-nudge button:disabled { opacity: 0.45; cursor: default; }
+.rsv-position-step:hover:not(:disabled) { border-color: #a9bbd9; background: #f6f9ff; }
+.rsv-position-step:active:not(:disabled) { transform: scale(0.94); }
+.rsv-position-step:disabled { opacity: 0.35; cursor: default; }
+.rsv-position-track {
+  position: relative; height: 34px; border-radius: 8px; overflow: hidden;
+  background: repeating-linear-gradient(90deg, #f4f6fa 0 9px, #eef1f6 9px 10px);
+  box-shadow: inset 0 3px 0 #c9d1dd;
+}
+.rsv-position-edge { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed #b7c1cf; z-index: 2; }
+.rsv-position-edge.left { left: 0; }
+.rsv-position-edge.right { right: 0; }
+.rsv-position-edge.wall { width: 4px; border: 0; background: #5d6b80; }
+.rsv-position-edge.right.wall { right: 0; }
+.rsv-position-reserve {
+  position: absolute; top: 3px; bottom: 6px; border-radius: 0 0 6px 6px; z-index: 1;
+  background: var(--rsv-blue); box-shadow: 0 2px 6px rgba(31, 67, 120, 0.25);
+  transition: left 0.32s var(--rsv-spring), width 0.32s var(--rsv-spring);
+}
+.rsv-position-gap {
+  position: absolute; top: 3px; bottom: 6px; display: grid; place-items: center; font-size: 10.5px; font-weight: 700;
+  color: var(--rsv-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
+}
+.rsv-position-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rsv-position-quick button {
+  height: 30px; padding: 0 8px; border: 1px solid var(--rsv-line); border-radius: 8px; background: #fff;
+  color: var(--rsv-text); font-weight: 700; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background 0.18s, color 0.18s, border-color 0.18s;
+}
+.rsv-position-quick button:hover:not(:disabled) { border-color: #a9bbd9; background: #f6f9ff; }
+.rsv-position-quick button.active { background: #eaf1fc; border-color: #b9cdf0; color: var(--rsv-blue); cursor: default; }
 .rsv-position .rsv-inline-note { margin-top: 8px; }
 .rsv-plan-stand .rsv-reserve.movable { cursor: grab; }
 .rsv-plan-stand .rsv-reserve.movable:active { cursor: grabbing; }
 .rsv-plan-stand .rsv-reserve.is-invalid .rsv-interior { fill: rgba(214, 69, 65, 0.16); stroke: #d64541; }
+@media (prefers-reduced-motion: reduce) { .rsv-position-reserve { transition: none; } }
+
+.rsv-quick-tip { display: flex; align-items: center; gap: 6px; margin: -4px 2px 12px; color: var(--rsv-muted); font-size: 12px; line-height: 1.35; }
+.rsv-quick-tip svg { flex: none; color: var(--rsv-blue); }

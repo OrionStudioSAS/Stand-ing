@@ -97,7 +97,7 @@ import {
   configureReserveChildren, formatReserveMetres, isReservePowerSource, normalizeDegrees,
   refitReserveContents, reserveBuiltinChildren, reserveCatalogCategory, isReserveShelfUnit, reserveWorldToLocal, reserveDoorState, reserveEntryNeedsPower, reserveInterior,
   reserveLocalToWorld, reservePlacementAllowed, reservePlacementFromEntry, reserveDoorChild, applyReserveDoorChoice, reserveDoorFit, isReserveDoorChild, placeReserveOnBackWall,
-  reserveStructureBounds,
+  reserveStructureBounds, isReserveStructuralChild,
   mirrorReserveChildren, reserveOrientation, clampFloorContent, contentCenter, snapWallContent,
 } from './reserveConfigurator.js';
 import './signatureHeadInformation.css';
@@ -1405,7 +1405,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   );
   const automaticReserveItems = useMemo(
     () => makeAutomaticReserveItems(activeReserveRuleConfig, effectiveReserveOptionType, availableCatalog, width, depth, layout, assetPackLabel, reserveOptions, [...availableCatalog, ...reserveDoorCatalog])
-      .map((item) => applyReserveItemOverride(item, reserveItemOverrides, width, depth, layout, genericCarpetFootprintEnabled, availableCatalog)),
+      .map((item) => applyReserveItemOverride(item, reserveItemOverrides, width, depth, layout, genericCarpetFootprintEnabled, [...availableCatalog, ...reserveDoorCatalog])),
     [activeReserveRuleConfig, effectiveReserveOptionType, availableCatalog, width, depth, layout, assetPackLabel, reserveOptions, reserveItemOverrides, genericCarpetFootprintEnabled, reserveDoorCatalog],
   );
   const manualHydratedItems = useMemo(() => anchorReserveContentItems(rawManualHydratedItems, automaticReserveItems[0] || null, { fit: true }), [rawManualHydratedItems, automaticReserveItems]);
@@ -1612,7 +1612,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   // along the back wall (same override as dragging it in the 3D view).
   const buildReserveItem = useCallback((optionType, options, positionX) => (
     makeAutomaticReserveItems(activeReserveRuleConfig, optionType, availableCatalog, width, depth, layout, assetPackLabel, options, reserveDoorEntries)
-      .map((item) => applyReserveItemOverride(item, reserveOverridesWithPosition(reserveItemOverrides, item.id, positionX), width, depth, layout, genericCarpetFootprintEnabled, availableCatalog))[0] || null
+      .map((item) => applyReserveItemOverride(item, reserveOverridesWithPosition(reserveItemOverrides, item.id, positionX), width, depth, layout, genericCarpetFootprintEnabled, reserveDoorEntries))[0] || null
   ), [activeReserveRuleConfig, availableCatalog, width, depth, layout, assetPackLabel, reserveDoorEntries, reserveItemOverrides, genericCarpetFootprintEnabled]);
   const reserveRows = useMemo(() => {
     if (!activeReserveRuleConfig) return [];
@@ -1938,7 +1938,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       : { left: 'Coin arrière gauche', right: 'Coin arrière droit', center: 'Centre arrière' }[placement] || 'Contre le mur du fond';
     const hasPower = reserveBuiltinChildren(reserveItem.children || []).some(isReservePowerSource) || reserveContents.some((content) => content.isPower);
     return {
-      caption: interior ? `${formatReserveMetres(interior.width)} × ${formatReserveMetres(interior.depth)} m · ${({ left: 'arrière gauche', right: 'arrière droite', center: 'centre arrière' })[placement] || 'fond'}` : '',
+      caption: interior ? `${formatReserveMetres(interior.width)} × ${formatReserveMetres(interior.depth)} m · ${moved ? `fond, à ${formatReserveMetres(position.gaps.left)} m du ${position.walls.left ? 'mur' : 'bord'} gauche` : ({ left: 'arrière gauche', right: 'arrière droite', center: 'centre arrière' })[placement] || 'fond'}` : '',
       placement: placementLabel,
       door: door ? `${({ front: 'Façade', left: 'Côté gauche', right: 'Côté droit', back: 'Fond' })[door.side]} · ${door.opening === 'pull' ? 'extérieur' : 'intérieur'} · poignée ${door.handle === 'left' ? 'gauche' : 'droite'}` : 'Sans porte',
       contentsPrice: reserveContentPricing(reserveContents).total,
@@ -17665,7 +17665,36 @@ function ReservePreviewPicker({ reserve, pickerRef, pivot }) {
 // StandScene shifts the stand by its camera pivot: viewAngle 0 here.
 const reservePreviewPivot = [0, 0, 0.25];
 
-function ReserveEditorPreview3D({ reserve, contents = [], selectedKey = '', full = false, onSelect, pickerRef = null, dragging = false }) {
+// Reserve partitions and door shown see-through (cloned materials, the stand view is untouched), so the objects
+// stored inside stay visible behind 2,50 m walls.
+const reserveSeeThroughOpacity = 0.22;
+function ReserveSeeThrough({ active = false }) {
+  const scene = useThree((state) => state.scene);
+  useFrame(() => {
+    scene.traverse((node) => {
+      if (!node.userData?.reserveStructure) return;
+      node.traverse((mesh) => {
+        if (!mesh.isMesh) return;
+        const swap = (material) => {
+          if (!material) return material;
+          const seeThrough = material.userData?.reserveSeeThrough;
+          if (!active) return seeThrough ? material.userData.reserveOriginal : material;
+          if (seeThrough) return material;
+          const clone = material.clone();
+          clone.userData = { ...(material.userData || {}), reserveSeeThrough: true, reserveOriginal: material };
+          clone.transparent = true;
+          clone.opacity = Math.min(Number(material.opacity ?? 1), reserveSeeThroughOpacity);
+          clone.depthWrite = false;
+          return clone;
+        };
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+      });
+    });
+  });
+  return null;
+}
+
+function ReserveEditorPreview3D({ reserve, contents = [], selectedKey = '', full = false, onSelect, pickerRef = null, dragging = false, seeThrough = false }) {
   const context = useContext(ReservePreviewContext);
   const contentItems = useMemo(() => (context && reserve ? context.makeContentItems(contents, reserve) : []), [context, reserve, contents]);
   const items = useMemo(() => (reserve ? [reserve, ...contentItems] : []), [reserve, contentItems]);
@@ -17713,6 +17742,7 @@ function ReserveEditorPreview3D({ reserve, contents = [], selectedKey = '', full
         />
       </Suspense>
       <ReservePreviewCameraFrame position={frame.position} target={frame.center} />
+      <ReserveSeeThrough active={seeThrough} />
       {full && <ReservePreviewPicker reserve={reserve} pickerRef={pickerRef} pivot={reservePreviewPivot} />}
       <OrbitControls
         makeDefault
@@ -17938,6 +17968,7 @@ function makeAutomaticReserveItems(rule, selectedOptionType, catalogEntries = []
       ...(relocated ? { reservePlacementType: geometryEntry.type, reservePriceType: type } : {}),
       ...(turnedChildren ? { reserveOrientation: reserveOptions.orientation, reserveGeometryKey: geometryKey } : {}),
       ...(doorState ? { reserveDoorSide: doorState.side } : {}),
+      ...(layoutConfigured && reserveOptions?.door?.[geometryKey]?.slot ? { reserveDoorSlot: reserveOptions.door[geometryKey].slot } : {}),
     },
   }, width, depth, layout);
 
@@ -19606,6 +19637,13 @@ function applyReserveItemOverride(item, overrides = {}, width, depth, layout, ca
   return closeAutomaticReserveSides(positioned, width, depth, layout, catalogEntries);
 }
 
+// The door chosen for this reserve, so it can be set on a partition added when the reserve left a stand wall.
+function reserveItemDoorChoice(item = {}) {
+  const options = item.options || {};
+  return options.reserveDoorSlot
+    ? { slot: options.reserveDoorSlot, doorOpening: options.reserveDoorOpening, handleOrientation: options.reserveHandleOrientation } : null;
+}
+
 function reserveOverridesWithPosition(overrides = {}, id = '', positionX) {
   if (positionX === undefined || !id) return overrides;
   const next = { ...(overrides || {}) };
@@ -19618,7 +19656,7 @@ function reserveOverridesWithPosition(overrides = {}, id = '', positionX) {
 // open sides it closes and the reason it cannot stay there (open-side rule).
 function reserveBackWallPosition(item, width, depth, layout, catalogEntries = []) {
   if (!item?.children?.length || normalizeDegrees(item.rotation || 0) !== 0) return null;
-  const placed = placeReserveOnBackWall(item.children, { stand: { width, depth, layout, wallThickness }, x: Number(item.x || 0), z: Number(item.z || 0), catalogEntries });
+  const placed = placeReserveOnBackWall(item.children, { stand: { width, depth, layout, wallThickness }, x: Number(item.x || 0), z: Number(item.z || 0), catalogEntries, door: reserveItemDoorChoice(item) });
   if (!placed) return null;
   return { x: Number(item.x || 0), bounds: placed.bounds, gaps: placed.gaps, added: placed.added, sides: placed.sides, reason: placed.reason, walls: { left: layout === 'left' || layout === 'u', right: layout === 'right' || layout === 'u' } };
 }
@@ -19627,9 +19665,11 @@ function reserveBackWallPosition(item, width, depth, layout, catalogEntries = []
 // partitions closing that side; authored reserves leaning on the stand walls are returned untouched.
 function closeAutomaticReserveSides(item, width, depth, layout, catalogEntries = []) {
   if (!item?.children?.length || normalizeDegrees(item.rotation || 0) !== 0) return item;
-  const placed = placeReserveOnBackWall(item.children, { stand: { width, depth, layout, wallThickness }, x: Number(item.x || 0), z: Number(item.z || 0), catalogEntries });
+  const placed = placeReserveOnBackWall(item.children, { stand: { width, depth, layout, wallThickness }, x: Number(item.x || 0), z: Number(item.z || 0), catalogEntries, door: reserveItemDoorChoice(item) });
   if (!placed?.added.length) return item;
-  return { ...item, x: placed.x, children: placed.children, options: { ...(item.options || {}), reserveAddedSides: placed.added } };
+  const doorMoved = placed.children.some((child) => child.sideDoorOriginal);
+  const doorSide = doorMoved ? reserveDoorState(placed.children, { doorOpening: item.options?.reserveDoorOpening, handleOrientation: item.options?.reserveHandleOrientation })?.side : '';
+  return { ...item, x: placed.x, children: placed.children, options: { ...(item.options || {}), reserveAddedSides: placed.added, ...(doorSide ? { reserveDoorSide: doorSide } : {}) } };
 }
 
 function pickReserveItemOverride(item) {
@@ -22454,7 +22494,7 @@ function WallFabricSurface({ surface, color }) {
   const texture = useRepeatedTexture(colorTextureUrl(color), surface.width, fabricHeight, 1.8);
   const position = [surface.position[0], baseboardHeight + fabricHeight / 2, surface.position[2]];
   return (
-    <group position={position} rotation={[0, surface.rotation, 0]}>
+    <group position={position} rotation={[0, surface.rotation, 0]} userData={surface.kind === 'reserve' ? { reserveStructure: true } : undefined}>
       <mesh receiveShadow renderOrder={1} raycast={() => null}>
         <boxGeometry args={[surface.width, fabricHeight, 0.001]} />
         <meshStandardMaterial {...wallFabricMaterialProps(color, texture)} />
@@ -22588,7 +22628,8 @@ function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standD
     >
       {isSignatureArchItem(item) && <SignatureArchFootprint item={item} standDepth={standDepth} />}
       {item.children?.map((child) => (
-        <group key={child.id} position={[child.x || 0, groupChildRenderY(child), child.z || 0]} rotation={[0, ((child.rotation || 0) * Math.PI) / 180, 0]}>
+        <group key={child.id} position={[child.x || 0, groupChildRenderY(child), child.z || 0]} rotation={[0, ((child.rotation || 0) * Math.PI) / 180, 0]}
+          userData={isReserveSceneItem(item) && isReserveStructuralChild(child) ? { reserveStructure: true } : undefined}>
           <SceneItemContent item={reserveChildWithFinish(child, item)} selected={false} hovered={hovered} dragging={dragging} visualContext={visualContext} />
         </group>
       ))}
@@ -22994,13 +23035,29 @@ function prepareLoadedModel(source, item = null, textureOptions = {}) {
       child.castShadow = true;
       child.receiveShadow = true;
       child.renderOrder = modelRenderOrderForItem(item);
-      child.material = cloneMeshMaterial(child.material, item);
+      child.material = convertSpecularGlossinessMaterial(cloneMeshMaterial(child.material, item));
       child.material = applyItemOptionMaterials(child.material, item, textureOptions, child.name);
       child.material = applyPoweredSurfaceMaterial(child.material, item);
       fitSignatureHeadStandardImage(child, item, textureOptions.mainImageTexture);
     }
   });
   return centerModel(clone, item);
+}
+
+// three.js no longer reads KHR_materials_pbrSpecularGlossiness: such materials (fridges…) fall back to their
+// metallic values, often a 0.5 metalness that turns a white appliance as grey as the carpet. They are rebuilt
+// as a non-metal of their diffuse colour, rough as their glossiness says. Called on per-mesh clones.
+function convertSpecularGlossinessMaterial(material) {
+  if (Array.isArray(material)) return material.map(convertSpecularGlossinessMaterial);
+  const extension = material?.userData?.gltfExtensions?.KHR_materials_pbrSpecularGlossiness;
+  if (!extension || !material.isMeshStandardMaterial) return material;
+  const diffuse = extension.diffuseFactor;
+  if (Array.isArray(diffuse) && diffuse.length >= 3) material.color.setRGB(Number(diffuse[0]), Number(diffuse[1]), Number(diffuse[2]));
+  const glossiness = Number(extension.glossinessFactor ?? 1);
+  material.metalness = 0;
+  material.roughness = Math.min(1, Math.max(0, 1 - (Number.isFinite(glossiness) ? glossiness : 1)));
+  material.needsUpdate = true;
+  return material;
 }
 
 function modelRenderOrderForItem(item = null) {
