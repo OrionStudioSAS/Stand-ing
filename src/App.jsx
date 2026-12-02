@@ -197,7 +197,7 @@ const signatureArchVisualSlots = [
   { id: 'signature-arch-led-30', label: 'Visuel arrière haut — Viscom', format: '1000 × 1000 mm', aspectRatio: 1, targetName: 'LED_5500k#30', kind: 'image', matchMode: 'exact' },
 ];
 const signaturePartitionHeadVisualSlots = [
-  { id: signatureHeadTopArtworkSlotId, label: 'Visuel haut de la tête de cloison', targetName: '*28', kind: 'image', matchMode: 'exact' },
+  { id: signatureHeadTopArtworkSlotId, label: 'Visuel haut de la tête de cloison', artworkCanvasSize: [1400, 980], targetName: '*28', kind: 'image', matchMode: 'exact' },
 ];
 const collisionPadding = 0;
 const partitionHeadEdgeInset = 0.02;
@@ -208,6 +208,7 @@ const minWallCoverDisplayWidth = 0.7;
 const wallCoverSurfaceOffset = 0.008;
 const wallCoverUnitPrice = 288;
 const counterOptionalColorPrice = 79;
+const siaeCounterColorSupplement = 98;
 const includedCounterSizeUpgradePrices = [
   { minWidth: 1.85, price: 656 },
   { minWidth: 1.25, price: 373 },
@@ -4687,18 +4688,15 @@ function PartitionHeadOptionsPanel({ item, visualContext, uploadState, onImageCh
         <span>{isSmclPartitionHeadItem(item) ? smclPartitionHeadDisplayCode(visualContext) : (visualContext?.standNumber || 'A-14')}</span>
       </div>
 
-      <VisualUploadDropzone
-        imageUrl={item.options?.headMainImageUrl}
-        disabled={uploadState?.uploading}
-        uploading={uploadState?.uploading}
+      <PartitionHeadVisualUpload
+        row={isSignaturePartitionHeadItem(item) ? signatureHeadLowerVisualRow() : { visualLabel: t('partition_head_title') }}
+        visual={item.options}
+        uploading={Boolean(uploadState?.uploading)}
+        showPending={false}
         onImage={onImageChange}
+        onReset={onResetImage}
+        onFramingChange={onFramingChange}
       />
-
-      {item.options?.headMainImageUrl && <ImageFramingControls imageUrl={item.options.headMainImageUrl} value={item.options?.headMainImageFraming || {}} disabled={uploadState?.uploading} onChange={onFramingChange} />}
-
-      {item.options?.headMainImageUrl && (
-        <button className="item-image-reset" type="button" onClick={onResetImage}>{t('img_upload_reset')}</button>
-      )}
       {uploadState?.uploading && <p className="item-options-status">{t('img_uploading')}</p>}
       {uploadState?.error && <p className="item-options-error">{tr(uploadState.error)}</p>}
     </aside>
@@ -4834,10 +4832,10 @@ function LogoUploadCard({
   );
 }
 
-function WoodReceptionDeskOptionsPanel({ item, colors = [], uploadState, onImageChange, onResetImage, onColorChange, onVisualPendingChange, onLogoEnabledChange, onFramingChange, embedded = false, optionsFree = false, logoPrice = 0, hideColors = false }) {
+function WoodReceptionDeskOptionsPanel({ item, colors = [], salonLabel = '', uploadState, onImageChange, onResetImage, onColorChange, onVisualPendingChange, onLogoEnabledChange, onFramingChange, embedded = false, optionsFree = false, logoPrice = 0, hideColors = false }) {
   const tr = useUiText();
   const t = useT();
-  const finishes = counterFinishOptions(colors);
+  const finishes = counterFinishOptionsForPack(colors, salonLabel, isIncludedSceneItem(item));
   const woodFinish = counterWoodFinish(colors);
   const selectedColorId = item.options?.binary2ColorId || woodFinish.id;
   const selectedFinish = findColorInPalette(finishes, selectedColorId) || woodFinish;
@@ -5315,7 +5313,7 @@ function CounterOptionCard({ items = [], colors = [], colorCatalog = [], catalog
   const selectedVariant = counterVariants.find((variant) => variant.assetType === selectedItem?.type || variant.id === selectedItem?.options?.variantId) || baseVariant;
   const baseVariantPrice = Number(baseVariant?.price || 0);
   const configuredColors = counterColorOptionsForItem(selectedItem, colorCatalog, salonLabel, colors);
-  const finishes = counterFinishOptions(configuredColors);
+  const finishes = counterFinishOptionsForPack(configuredColors, salonLabel, isIncludedSceneItem(selectedItem));
   const selectedColorId = selectedItem?.options?.binary2ColorId || counterWoodFinish(configuredColors).id;
   const selectedFinish = findColorInPalette(finishes, selectedColorId) || counterWoodFinish(configuredColors);
   const imageName = selectedItem?.options?.binary3ImageName || t('counter_no_logo');
@@ -5375,7 +5373,6 @@ function CounterOptionCard({ items = [], colors = [], colorCatalog = [], catalog
 
   return (
     <div className="counter-option-panel">
-      {isIncludedSceneItem(selectedItem) && <CounterPowerControl item={selectedItem} />}
       {items.length > 1 && (
         <div className="counter-selector">
           <span>{t('counter_selector_label')}</span>
@@ -5480,6 +5477,8 @@ function CounterOptionCard({ items = [], colors = [], colorCatalog = [], catalog
           </>
         )}
       </section>
+
+      {isIncludedSceneItem(selectedItem) && <CounterPowerControl item={selectedItem} />}
 
       {uploadState?.uploading && <p className="counter-status">{t('counter_uploading')}</p>}
       {uploadState?.error && <p className="counter-error">{tr(uploadState.error)}</p>}
@@ -5729,6 +5728,19 @@ function counterFinishOptions(colors = []) {
   if (!colors.some((color) => color.groupId)) return finishes;
   const order = new Map(colors.map((color, index) => [color.id, index]));
   return finishes.sort((a, b) => (order.get(a.id) ?? colors.length) - (order.get(b.id) ?? colors.length));
+}
+
+function counterFinishOptionsForPack(colors, salonLabel, includedCounter) {
+  const finishes = counterFinishOptions(colors);
+  if (!isSiaePackLabel(salonLabel)) return finishes;
+  const wood = counterWoodFinish(colors);
+  return [
+    { ...finishes.find((finish) => finish.id === wood.id), ...wood, mode: wood.image ? 'wood-texture' : 'wood', isDefault: true },
+    ...finishes.filter((finish) => finish.id !== wood.id).map((finish) => ({
+      ...finish, mode: finish.mode === 'wood' ? 'color' : finish.mode, isDefault: false,
+      included: !includedCounter, price: includedCounter ? siaeCounterColorSupplement : 0,
+    })),
+  ];
 }
 
 function isHiddenCounterFinish(color = {}) {
@@ -7118,16 +7130,23 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
   const colorOptionSlotIds = new Set(colorOptions.map((option) => option.textureSlotId).filter(Boolean));
   const colorOptionUsesDefaultSlot = colorOptions.some((option) => !option.textureSlotId);
   const colorOptionUsesCounterSlot = colorOptions.some((option) => colorConfigOptionUsesCounterPalette(option, catalog, salonLabel));
-  const textureSlots = rawTextureSlots.filter((slot) => !(
+  const signatureHeadTopSlot = item && isSignaturePartitionHeadItem(item)
+    ? rawTextureSlots.find((slot) => slot.id === signatureHeadTopArtworkSlotId) : null;
+  const textureSlots = rawTextureSlots.filter((slot) => slot !== signatureHeadTopSlot && !(
     slot.kind === 'color'
     && (colorOptionUsesDefaultSlot || colorOptionSlotIds.has(slot.id) || colorOptionUsesCounterSlot)
   ));
   const visualOptions = { ...initialOptions, ...draftVisualOptions };
+  const siaeCounter = isSiaePackLabel(salonLabel) && isWoodReceptionDeskItem(item || resolvedEntry);
+  const usesSiaeCounterColor = (option) => siaeCounter && colorConfigOptionUsesCounterPalette(option, catalog, salonLabel);
   const resolvedColorSelections = colorOptions.reduce((acc, option) => {
     const counterPrevious = colorConfigOptionUsesCounterPalette(option, catalog, salonLabel)
       ? { id: visualOptions.binary2ColorId, colorId: visualOptions.binary2ColorId, code: visualOptions.binary2ColorReference }
       : null;
-    const selected = selectedColorChoiceForConfigOption(option, catalog, salonLabel, selectedColors[option.id] || counterPrevious);
+    const previous = selectedColors[option.id] || counterPrevious;
+    const selected = usesSiaeCounterColor(option)
+      ? selectedSiaeCounterFinish(option, catalog, salonLabel, item, previous)
+      : selectedColorChoiceForConfigOption(option, catalog, salonLabel, previous);
     if (selected) acc[option.id] = selected;
     return acc;
   }, {});
@@ -7144,7 +7163,7 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
   const canConfigureCounterVisual = isWoodReceptionDeskItem(visualItem) || isWoodReceptionDeskItem(resolvedEntry);
   const configuredCounterColors = counterColorOptionsForItem(visualItem, catalog, salonLabel, counterColors);
   const basePrice = selectedVariant?.price ?? assetUnitPrice(catalogEntry, salonLabel);
-  const colorOptionExtras = colorOptions.reduce((sum, option) => sum + Number(resolvedColorSelections[option.id]?.price || 0), 0);
+  const colorOptionExtras = colorOptions.reduce((sum, option) => sum + (usesSiaeCounterColor(option) ? 0 : Number(resolvedColorSelections[option.id]?.price || 0)), 0);
   const selectedColorOptionReferences = colorOptions
     .map((option) => {
       const color = resolvedColorSelections[option.id];
@@ -7154,7 +7173,7 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
         id: option.id,
         label: `${option.label || 'Couleur'} : ${shortFinishName(color.name || color.code || '')}`,
         reference: color.reference || color.code || '',
-        price: Number(color.price || 0),
+        price: usesSiaeCounterColor(option) ? 0 : Number(color.price || 0),
         colorId: color.id,
         batPictoUrl: colorMeta?.batPictoUrl || color.batPictoUrl || '',
         batPictoPath: colorMeta?.batPictoPath || color.batPictoPath || '',
@@ -7209,7 +7228,8 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
     : 0;
   const counterPowerSupplement = canConfigureCounterVisual && !isIncludedSceneItem(visualItem)
     && visualItem.options?.counterPowerEnabled ? assetUnitPrice(counterPowerCatalogEntry(catalog), salonLabel) : 0;
-  const perItemTotal = basePrice + nonGlobalExtras + colorOptionExtras + counterLogoSupplement + counterPowerSupplement;
+  const counterColorSupplement = siaeCounter ? counterColorPriceForItem(visualItem, salonLabel) : 0;
+  const perItemTotal = basePrice + nonGlobalExtras + colorOptionExtras + counterLogoSupplement + counterPowerSupplement + counterColorSupplement;
   const total = (perItemTotal * (mode === 'add' ? quantity : 1)) + globalExtras;
   const hasVisualOptions = Boolean(item || mode === 'add') && (
     (item && isPartitionHeadItem(item))
@@ -7419,6 +7439,20 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
           <ConfigChoiceGrid title={t('item_config_variant_title')} choices={variants} value={format} onChange={setFormat} />
         ))}
 
+        {hasVisualOptions && signatureHeadTopSlot && (
+          <PartitionHeadVisualUpload
+            row={signatureHeadTopVisualRow()}
+            visual={partitionHeadSlotVisual(visualOptions.textureSlotValues?.[signatureHeadTopSlot.id])}
+            uploading={Boolean(modalUploadState?.uploading)}
+            showPending={false}
+            onImage={(file) => onImageChange?.(item, file, { textureSlot: signatureHeadTopSlot })}
+            onReset={() => updateDraftVisualOptions(textureSlotPatch(visualItem, signatureHeadTopSlot, {
+              imageUrl: '', imageName: '', visualPending: false, ...defaultImageFraming,
+            }))}
+            onFramingChange={(framing) => updateDraftVisualOptions(textureSlotPatch(visualItem, signatureHeadTopSlot, framing))}
+          />
+        )}
+
         {hasVisualOptions && isPartitionHeadItem(item) && (
           <PartitionHeadOptionsPanel
             item={item}
@@ -7445,34 +7479,13 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
           />
         )}
 
-        {hasVisualOptions && canConfigureCounterVisual && (
-          <CounterPowerControl item={visualItem} catalog={catalog} salonLabel={salonLabel}
-            onChange={(checked) => updateDraftVisualOptions({ counterPowerEnabled: checked })} />
-        )}
-        {hasVisualOptions && canConfigureCounterVisual && (
-          <WoodReceptionDeskOptionsPanel
-            item={visualItem}
-            colors={configuredCounterColors}
-            uploadState={modalUploadState}
-            onImageChange={(file) => handleDraftImage(file, { urlKey: 'binary3ImageUrl', nameKey: 'binary3ImageName', extraPatch: { binary3Enabled: true, binary3VisualPending: false } })}
-            onResetImage={() => updateDraftVisualOptions({ binary3ImageUrl: '', binary3ImageName: '', binary3ImageFraming: defaultImageFraming })}
-            onFramingChange={(framing) => updateDraftVisualOptions({ binary3ImageFraming: framing })}
-            onColorChange={(finish) => updateDraftVisualOptions(counterFinishPatch(finish))}
-            onVisualPendingChange={(checked) => updateDraftVisualOptions({ binary3Enabled: true, binary3VisualPending: checked })}
-            onLogoEnabledChange={(checked) => updateDraftVisualOptions(counterLogoTogglePatch(checked))}
-            embedded
-            optionsFree
-            logoPrice={counterLogoUnitPrice}
-            hideColors={colorOptions.some((option) => colorConfigOptionUsesCounterPalette(option, catalog, salonLabel))}
-          />
-        )}
-
         {colorOptions.length > 0 && (
           <VariantColorOptionsPanel
             options={colorOptions}
             catalog={catalog}
             salonLabel={salonLabel}
             selectedColors={resolvedColorSelections}
+            siaeCounterItem={siaeCounter ? visualItem : null}
             onSelect={(option, color) => {
               setSelectedColors((current) => ({ ...current, [option.id]: color }));
               const isCounterColorOption = colorConfigOptionUsesCounterPalette(option, catalog, salonLabel);
@@ -7483,6 +7496,29 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
           />
         )}
 
+        {hasVisualOptions && canConfigureCounterVisual && (
+          <WoodReceptionDeskOptionsPanel
+            item={visualItem}
+            colors={configuredCounterColors}
+            salonLabel={salonLabel}
+            uploadState={modalUploadState}
+            onImageChange={(file) => handleDraftImage(file, { urlKey: 'binary3ImageUrl', nameKey: 'binary3ImageName', extraPatch: { binary3Enabled: true, binary3VisualPending: false } })}
+            onResetImage={() => updateDraftVisualOptions({ binary3ImageUrl: '', binary3ImageName: '', binary3ImageFraming: defaultImageFraming })}
+            onFramingChange={(framing) => updateDraftVisualOptions({ binary3ImageFraming: framing })}
+            onColorChange={(finish) => updateDraftVisualOptions(counterFinishPatch(finish))}
+            onVisualPendingChange={(checked) => updateDraftVisualOptions({ binary3Enabled: true, binary3VisualPending: checked })}
+            onLogoEnabledChange={(checked) => updateDraftVisualOptions(counterLogoTogglePatch(checked))}
+            embedded
+            optionsFree={!siaeCounter || !isIncludedSceneItem(visualItem)}
+            logoPrice={counterLogoUnitPrice}
+            hideColors={colorOptions.some((option) => colorConfigOptionUsesCounterPalette(option, catalog, salonLabel))}
+          />
+        )}
+
+        {hasVisualOptions && canConfigureCounterVisual && (
+          <CounterPowerControl item={visualItem} catalog={catalog} salonLabel={salonLabel}
+            onChange={(checked) => updateDraftVisualOptions({ counterPowerEnabled: checked })} />
+        )}
         {regularExtraOptions.length > 0 && (
           <div className="item-config-options">
             {regularExtraOptions.some(option => option.exclusiveGroup === 'signage-drive-or-lighting') && <p>{tr('Choisissez le kit tournette ou l’éclairage, pas les deux.')}</p>}
@@ -7613,7 +7649,7 @@ function PodiumVariantPicker({ choices = [], value, onChange }) {
   );
 }
 
-function VariantColorOptionsPanel({ options = [], catalog = [], salonLabel = '', selectedColors = {}, onSelect }) {
+function VariantColorOptionsPanel({ options = [], catalog = [], salonLabel = '', selectedColors = {}, siaeCounterItem = null, onSelect }) {
   const tr = useUiText();
   const hasCounterColorOption = options.some((option) => colorConfigOptionUsesCounterPalette(option, catalog, salonLabel));
   return (
@@ -7621,8 +7657,12 @@ function VariantColorOptionsPanel({ options = [], catalog = [], salonLabel = '',
       {options.map((option) => {
         const choices = colorChoicesForConfigOption(option, catalog, salonLabel);
         const isCounterColorOption = colorConfigOptionUsesCounterPalette(option, catalog, salonLabel);
-        const normalizedChoices = isCounterColorOption ? counterFinishOptions(choices) : choices;
-        const selected = selectedColorChoiceForConfigOption(option, catalog, salonLabel, selectedColors[option.id]);
+        const normalizedChoices = isCounterColorOption
+          ? (siaeCounterItem ? counterFinishOptionsForPack(choices, salonLabel, isIncludedSceneItem(siaeCounterItem)) : counterFinishOptions(choices))
+          : choices;
+        const selected = siaeCounterItem && isCounterColorOption
+          ? selectedSiaeCounterFinish(option, catalog, salonLabel, siaeCounterItem, selectedColors[option.id])
+          : selectedColorChoiceForConfigOption(option, catalog, salonLabel, selectedColors[option.id]);
         const normalizedSelected = isCounterColorOption
           ? normalizedChoices.find((choice) => normalizeColorId(choice.id) === normalizeColorId(selected?.id)) || counterWoodFinish(normalizedChoices)
           : selected;
@@ -7924,6 +7964,11 @@ function selectedColorChoiceForConfigOption(option = {}, catalog = [], salonLabe
     if (found) return found;
   }
   return defaultColorChoiceForConfigOption(option, catalog, salonLabel);
+}
+
+function selectedSiaeCounterFinish(option, catalog, salonLabel, item, previous) {
+  const choices = counterFinishOptionsForPack(colorChoicesForConfigOption(option, catalog, salonLabel), salonLabel, isIncludedSceneItem(item));
+  return findColorInPalette(choices, previous?.id || previous?.colorId || previous?.code) || choices[0];
 }
 
 function variantGroupMetaForType(groupEntry = {}, assetType = '') {
@@ -8536,7 +8581,7 @@ function cartItemPrice(item, entry, salonLabel, pricing = null, allItems = [], c
   }
   const basePrice = cartItemBasePrice(item, entry, salonLabel, []);
   const colorSupplement = isWoodReceptionDeskItem({ ...entry, ...item })
-    ? Number(item.options?.binary2ColorPrice || 0)
+    ? counterColorPriceForItem(item, salonLabel)
     : 0;
   const logoSupplement = !isIncludedSceneItem(item) && counterLogoOptionActive(item)
     ? counterLogoOptionPrice(item, entry)
@@ -8644,9 +8689,20 @@ function counterColorSurfaceM2(item = {}, entry = {}) {
   return Math.max(1, roundM2(width * height));
 }
 
+function counterColorPriceForItem(item, salonLabel) {
+  const options = item.options || {};
+  if (!isSiaePackLabel(salonLabel)) return Number(options.binary2ColorPrice || 0);
+  if (!isIncludedSceneItem(item)) return 0;
+  if (['wood', 'wood-texture'].includes(options.binary2ColorMode) || options.binary2ColorId === '__counter-wood__') return 0;
+  const finish = normalizeTextValue(`${options.binary2ColorName || ''} ${options.binary2ColorReference || ''}`);
+  if (/\b(?:h3331|h3303|chene nebraska)\b/.test(finish) || finish.trim() === 'bois') return 0;
+  return options.binary2ColorId || options.binary2Color || options.binary2ColorImage || options.binary2ColorName ? siaeCounterColorSupplement : 0;
+}
+
 function counterColorOptionLine(item = {}, entry = {}, salonLabel = '', index = 0) {
-  const colorPrice = Number(item.options?.binary2ColorPrice || 0);
-  if (!isWoodReceptionDeskItem({ ...entry, ...item }) || colorPrice <= 0) return null;
+  if (!isWoodReceptionDeskItem({ ...entry, ...item })) return null;
+  const colorPrice = counterColorPriceForItem(item, salonLabel);
+  if (colorPrice <= 0) return null;
   const colorName = shortFinishName(item.options?.binary2ColorName || item.options?.binary2Color || 'finition');
   return {
     type: `counter-color-${item.id || entry?.type || index}`,
@@ -10894,6 +10950,20 @@ function reserveSizeDescription(area = 0, label = '') {
   return label || 'Réserve complémentaire';
 }
 
+function signatureHeadTopVisualRow(visualLabel = 'Logo en partie haute') {
+  return { visualLabel, aspectRatio: 500 / 350, badge: '97 € HT / 2 têtes', uploadSubtitle: '500 × 350 mm · PNG, JPG ou PDF',
+    description: 'En option, le logo remplace le nom et l’emplacement. Le prix couvre les deux têtes de cloison.' };
+}
+
+function signatureHeadLowerVisualRow(label = 'Inclus') {
+  return { visualLabel: 'Partie basse — Visuel lumineux', aspectRatio: 546 / 2908, badge: label, uploadSubtitle: '546 × 2908 mm · PNG, JPG ou PDF',
+    description: 'Visuel standard inclus tant qu’aucun fichier n’est importé.' };
+}
+
+function partitionHeadSlotVisual(value = {}) {
+  return { headMainImageUrl: value.imageUrl, headMainImageName: value.imageName, headMainImageFraming: value };
+}
+
 function PartitionHeadOptionCard({ rule, sides = {}, isSignatureStand = false, companyName = '', catalog = [], salonLabel = '', disabled = false, visualOptions = {}, uploadState = {}, onChange, onCompanyName, onImage, onResetImage, onVisualOptions, onDifferentVisuals }) {
   const tr = useUiText();
   const t = useT();
@@ -10916,7 +10986,7 @@ function PartitionHeadOptionCard({ rule, sides = {}, isSignatureStand = false, c
       </div>}
 
       <div className={isSignatureStand ? 'signature-head-identity' : undefined}>
-      {isSignatureStand && <div className="signature-head-section-heading"><span>{tr("Votre enseigne")}</span><small>{tr("Inclus")}</small></div>}
+      {isSignatureStand && <div className="signature-head-section-heading"><span>{tr("Votre enseigne / nom de société ou logo")}</span><small>{tr("Inclus")}</small></div>}
       <label className="partition-head-company-field">
         <span>{tr(isSignatureStand ? 'Nom de votre société' : t('partition_head_company_field'))}</span>
         <input
@@ -10966,24 +11036,13 @@ function PartitionHeadOptionCard({ rule, sides = {}, isSignatureStand = false, c
 
       {visualRows.length ? visualRows.map((row) => (
         <React.Fragment key={row.side}>
-          <PartitionHeadVisualUpload
-            row={isSignatureStand ? { ...row, visualLabel: 'Visuel lumineux', badge: sharedVisual ? 'Deux têtes' : row.label, uploadSubtitle: 'PNG, JPG ou PDF' } : sharedVisual ? { ...row, visualLabel: t('partition_visual_shared') } : row}
-            visual={visualOptions?.[row.side] || {}}
-            uploading={sharedVisual ? uploading : uploadState?.uploading === row.side}
-            disabled={disabled || uploading}
-            showPending={!isSignatureStand}
-            onImage={(file) => onImage?.(row.side, file)}
-            onReset={() => onResetImage?.(row.side)}
-            onPending={(checked) => onVisualOptions?.(row.side, { visualPending: checked })}
-            onFramingChange={(framing) => onVisualOptions?.(row.side, { headMainImageFraming: framing })}
-          />
           {isSignatureStand && signaturePartitionHeadVisualSlots.map((slot) => {
             const value = visualOptions?.[row.side]?.textureSlotValues?.[slot.id] || {};
             return (
               <PartitionHeadVisualUpload
                 key={slot.id}
-                row={{ ...row, visualLabel: sharedVisual ? 'Logo en partie haute' : `Logo en partie haute · ${row.side === 'left' ? 'gauche' : 'droite'}`, badge: '97 € HT / 2 têtes', uploadSubtitle: 'PNG, JPG ou PDF', description: 'Remplace l’enseigne automatique. Forfait unique pour les deux têtes de cloison.' }}
-                visual={{ headMainImageUrl: value.imageUrl, headMainImageName: value.imageName, headMainImageFraming: value }}
+                row={signatureHeadTopVisualRow(sharedVisual ? undefined : `${tr('Logo en partie haute')} · ${row.label}`)}
+                visual={partitionHeadSlotVisual(value)}
                 uploading={sharedVisual ? uploading : uploadState?.uploading === row.side}
                 disabled={disabled || uploading}
                 showPending={false}
@@ -10993,6 +11052,17 @@ function PartitionHeadOptionCard({ rule, sides = {}, isSignatureStand = false, c
               />
             );
           })}
+          <PartitionHeadVisualUpload
+            row={isSignatureStand ? signatureHeadLowerVisualRow(sharedVisual ? undefined : row.label) : sharedVisual ? { ...row, visualLabel: t('partition_visual_shared') } : row}
+            visual={visualOptions?.[row.side] || {}}
+            uploading={sharedVisual ? uploading : uploadState?.uploading === row.side}
+            disabled={disabled || uploading}
+            showPending={!isSignatureStand}
+            onImage={(file) => onImage?.(row.side, file)}
+            onReset={() => onResetImage?.(row.side)}
+            onPending={(checked) => onVisualOptions?.(row.side, { visualPending: checked })}
+            onFramingChange={(framing) => onVisualOptions?.(row.side, { headMainImageFraming: framing })}
+          />
         </React.Fragment>
       )) : (
         <div className="partition-head-empty">{t('partition_select_visual')}</div>
@@ -11026,21 +11096,30 @@ function PartitionHeadVisualUpload({ row, visual = {}, uploading = false, disabl
         <span>{tr(row.uploadSubtitle || t('partition_size'))}</span>
         {row.description && <p className="signature-head-note">{tr(row.description)}</p>}
       </div>
-      <label className={hasImage ? 'partition-head-dropzone partition-head-dropzone-v2 has-image' : 'partition-head-dropzone partition-head-dropzone-v2'}>
-        {hasImage ? <img src={visual.headMainImageUrl} alt={tr(row.visualLabel)} /> : <FileImage size={24} />}
-        <strong>{tr(uploading ? t('partition_uploading') : '')}</strong>
-        <span>{t('partition_import')}</span>
-        <input
-          type="file"
-          accept={visualUploadAccept}
-          disabled={disabled || uploading}
-          onChange={(event) => {
-            onImage?.(event.target.files?.[0]);
-            event.target.value = '';
-          }}
-        />
-      </label>
-      {hasImage && <ImageFramingControls imageUrl={visual.headMainImageUrl} value={visual.headMainImageFraming || {}} disabled={disabled || uploading} onChange={onFramingChange} />}
+      <div className="partition-head-upload-preview">
+        <label className={hasImage ? 'partition-head-dropzone partition-head-dropzone-v2 has-image' : 'partition-head-dropzone partition-head-dropzone-v2'}>
+          {hasImage ? <img src={visual.headMainImageUrl} alt={tr(row.visualLabel)} /> : <FileImage size={24} />}
+          <strong>{tr(uploading ? t('partition_uploading') : '')}</strong>
+          <span>{t('partition_import')}</span>
+          <input
+            type="file"
+            accept={visualUploadAccept}
+            aria-label={`${t('partition_import')} : ${tr(row.visualLabel)}`}
+            disabled={disabled || uploading}
+            onChange={(event) => {
+              onImage?.(event.target.files?.[0]);
+              event.target.value = '';
+            }}
+          />
+        </label>
+        {(hasImage || visual.headMainImageName) && onReset && (
+          <button className="wall-cover-remove-preview" type="button" disabled={disabled || uploading} onClick={onReset}
+            title={t('img_upload_reset')} aria-label={`${t('img_upload_reset')} : ${tr(row.visualLabel)}`}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {hasImage && <ImageFramingControls imageUrl={visual.headMainImageUrl} value={visual.headMainImageFraming || {}} aspectRatio={row.aspectRatio} disabled={disabled || uploading} onChange={onFramingChange} />}
       {showPending && <label className="visual-pending-checkbox partition-head-pending-v2">
         <input
           type="checkbox"
@@ -11051,11 +11130,6 @@ function PartitionHeadVisualUpload({ row, visual = {}, uploading = false, disabl
         <span>{t('visual_pending_label')}</span>
       </label>}
       {visual.headMainImageName && <small className="partition-head-file-name">{visual.headMainImageName}</small>}
-      {hasImage && onReset && (
-        <button className="item-image-reset" type="button" disabled={disabled} onClick={onReset}>
-          {t('img_upload_reset')}
-        </button>
-      )}
     </div>
   );
 }
@@ -15747,6 +15821,19 @@ function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose,
     });
   };
 
+  const removeColorGroupColor = (colorId) => {
+    setDraft((current) => {
+      const colors = normalizeColorGroupOptions(current);
+      const removedDefault = colors.some((color) => color.id === colorId && color.isDefault);
+      const colorOptions = colors.filter((color) => color.id !== colorId);
+      if (removedDefault && colorOptions.length && !colorOptions.some((color) => color.isDefault)) {
+        const replacementIndex = Math.max(0, colorOptions.findIndex((color) => color.isFree));
+        colorOptions[replacementIndex] = { ...colorOptions[replacementIndex], isDefault: true, included: true };
+      }
+      return { ...current, dimensions: { ...current.dimensions, colorOptions } };
+    });
+  };
+
   const reorderColorGroupColor = (fromId, toId) => {
     setDraft((current) => {
       const colors = normalizeColorGroupOptions(current);
@@ -16286,6 +16373,7 @@ function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose,
               colors={normalizeColorGroupOptions(draft)}
               groupType={draft.type}
               onReorder={reorderColorGroupColor}
+              onRemove={removeColorGroupColor}
               onDefaultChange={setColorGroupDefault}
               onFreeChange={toggleColorGroupFree}
               onColorChange={(id, patch) => setDraft((current) => ({ ...current, dimensions: { ...current.dimensions, colorOptions: normalizeColorGroupOptions(current).map((color) => color.id === id ? { ...color, ...patch } : color) } }))}
@@ -16650,7 +16738,7 @@ function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose,
   );
 }
 
-function ColorGroupColorsEditor({ colors = [], groupType = '', onReorder, onDefaultChange, onFreeChange, onColorChange }) {
+function ColorGroupColorsEditor({ colors = [], groupType = '', onReorder, onDefaultChange, onFreeChange, onColorChange, onRemove }) {
   const [draggingId, setDraggingId] = useState('');
   const [dropTargetId, setDropTargetId] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -16709,6 +16797,10 @@ function ColorGroupColorsEditor({ colors = [], groupType = '', onReorder, onDefa
               <button type="button" disabled={index === 0} aria-label={`Monter ${color.name}`} onClick={() => moveColor(color.id, colors[index - 1]?.id)}><ChevronUp size={14} /></button>
               <button type="button" disabled={index === colors.length - 1} aria-label={`Descendre ${color.name}`} onClick={() => moveColor(color.id, colors[index + 1]?.id)}><ChevronDown size={14} /></button>
             </div>
+            <button type="button" className="color-group-remove" aria-label={`Supprimer ${color.name}`} title={`Supprimer ${color.name}`}
+              onClick={() => { onRemove?.(color.id); setAnnouncement(`${color.name} retirée. Enregistrez pour appliquer la suppression.`); }}>
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
           </div>
         ))}
       </div>
@@ -25821,7 +25913,7 @@ function applyTextureSlotMaterial(material, item = {}, textureOptions = {}, mate
       }
       const [targetWidth, targetHeight] = isSignatureLedArch(item)
         ? posterCoverTextureSize({ width: slot.aspectRatio || 1, height: 1 })
-        : materialTextureCanvasSize(material);
+        : (slot.artworkCanvasSize || materialTextureCanvasSize(material));
       const texture = createCoverImageTexture(image, targetWidth, targetHeight, { flipY: textureOptions.textureSlotFlipY ?? true, fit: 'contain', backgroundColor: '#ffffff', ...normalizeImageFraming(value) });
       if (texture) return materialWithTexture(material, texture);
     }

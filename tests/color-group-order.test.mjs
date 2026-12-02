@@ -165,3 +165,19 @@ test('Saving and reloading a color group round-trips the reordered array through
   assert.equal(saved.dimensions.colorOptions[2].isDefault, true);
   assert.equal(saved.dimensions.colorOptions[1].image, '/red.jpg');
 });
+
+test('Removing a color keeps the other textures; removing the default promotes a free color', () => {
+  const context = colorContext();
+  let draft = structuredClone(group);
+  context.setDraft = (update) => { draft = update(draft); };
+  const start = source.indexOf('  const removeColorGroupColor =');
+  const end = source.indexOf('  const reorderColorGroupColor =', start);
+  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext("removeColorGroupColor('gray')", context);
+  assert.deepEqual(ids(draft.dimensions.colorOptions), ['red', 'blue']);
+  assert.equal(draft.dimensions.colorOptions[1].isDefault, true);
+  assert.equal(draft.dimensions.colorOptions[0].storagePath, 'red.jpg');
+  assert.deepEqual(ids(group.dimensions.colorOptions), ['red', 'gray', 'blue']);
+  vm.runInContext("removeColorGroupColor('red'); removeColorGroupColor('blue')", context);
+  assert.deepEqual(ids(draft.dimensions.colorOptions), []);
+});

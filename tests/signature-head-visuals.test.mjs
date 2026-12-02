@@ -25,6 +25,7 @@ function visualContext() {
     createCoverImageTexture: (image) => image,
     isWoodReceptionDeskItem: () => false,
     isElectricalWhiteItem: () => false,
+    isScreenVideoItem: () => false,
     smclExhibitorTextureForMaterial: () => null,
     shouldUseExhibitorHeadTexture: () => false,
     isTextureResource: () => false,
