@@ -21133,6 +21133,8 @@ function canDragAutomaticReserveItem(item = {}, canEditLockedItems = false) {
 
 function isBackWallAdjustableReserveItem(item = {}) {
   if (!isAutomaticReserveItem(item)) return false;
+  const placement = normalizePlacementRule(item.placementRule);
+  if (placement && placement.id !== 'back-center') return false;
   const text = normalizedItemText(item);
   const isCenterBack = text.includes('centre') && (text.includes('arriere') || text.includes('fond'));
   const isAllowedSize = /(?:^|\D)(?:2|3)\s*m(?:2|²)?(?:\D|$)/.test(text);
@@ -21146,7 +21148,7 @@ function itemToolbarMovementHardLocked(item = {}) {
 
 function automaticReserveBackWallCandidate(item = {}, patch = {}, width = 0, depth = 0, layout = 'back') {
   const base = constrainItem({ ...item, placementRule: placementRuleFromId('back-center'), lockedPlacement: true, rotation: 0 }, width, depth, layout);
-  const region = itemAllowedRegion(standFloorBounds(width, depth, layout), itemPlacementBounds(base));
+  const region = itemAllowedRegion(standFloorBounds(width, depth, layout), reserveStructureBounds(base) || itemPlacementBounds(base));
   if (!region) return base;
   return {
     ...base,
@@ -21499,7 +21501,6 @@ function reserveWallCoverBounds(item = {}) {
     maxZ: Math.max(...childBounds.map((bounds) => bounds.maxZ)),
   } : fixedFrame || itemGroupBounds(item);
   // Three.js rotates the X/Z plane with the opposite sign to the legacy placement helper.
-  // Use the rendered door frame for banners without changing object placement bounds.
   const corners = [[local.minX, local.minZ], [local.minX, local.maxZ], [local.maxX, local.minZ], [local.maxX, local.maxZ]]
     .map(([x, z]) => rotatePoint(x, z, -Number(item.rotation || 0)));
   return {
@@ -21508,6 +21509,16 @@ function reserveWallCoverBounds(item = {}) {
     minZ: Number(item.z || 0) + Math.min(...corners.map((corner) => corner.z)),
     maxZ: Number(item.z || 0) + Math.max(...corners.map((corner) => corner.z)),
   };
+}
+
+function reserveStructureBounds(item) {
+  if (!item.isGroup || !isReserveSceneItem(item)) return null;
+  const children = (item.children || []).filter((child) =>
+    isReserveDoorChild(child) || /cloison|partition/.test(normalizedItemText(child)));
+  if (children.length < 2) return null;
+  // Older doors without measured frames still need their authored placement bounds.
+  if (!children.some((child) => child.dimensions?.wallCoverFrameBounds)) return childrenBounds(children);
+  return reserveWallCoverBounds({ ...item, children, x: 0, z: 0, rotation: 0 });
 }
 
 function wallCoverReserveDisplayBlocker(item, wall, width, depth) {
@@ -22912,7 +22923,7 @@ function applyPlacementRule(item, width, depth, layout) {
   const rule = normalizePlacementRule(item?.placementRule);
   if (!rule?.locked) return item;
 
-  const bounds = itemGroupBounds({ ...item, placementRule: null, lockedPlacement: false });
+  const bounds = reserveStructureBounds(item) || itemGroupBounds({ ...item, placementRule: null, lockedPlacement: false });
   const clearance = wallThickness;
   const sideClearance = placementRuleSideClearance(item, layout, rule.id.endsWith('right') ? 'right' : 'left');
   const backClearance = clearance + (isSmclPartitionHeadItem(item) ? partitionHeadBackInset : 0);
@@ -23045,7 +23056,8 @@ function constrainItem(item, width, depth, layout, carpetFootprintEnabled = true
   if (isSmclPartitionHeadItem(positionedItem) && itemPlacementLocked(positionedItem)) {
     return { ...positionedItem, y: floorItemBaseY(positionedItem) };
   }
-  const bounds = itemPlacementBounds(positionedItem);
+  const reserveBounds = isLockedPlacementRule(positionedItem.placementRule) && reserveStructureBounds(positionedItem);
+  const bounds = reserveBounds || itemPlacementBounds(positionedItem);
   if (isCeilingMountedItem(positionedItem)) {
     const placement = closestPlacementInRegions(positionedItem, ceilingPlacementRegions(width, depth, layout, bounds));
     return {
@@ -23056,7 +23068,8 @@ function constrainItem(item, width, depth, layout, carpetFootprintEnabled = true
     };
   }
 
-  const placement = closestPlacementInRegions(positionedItem, placementRegions(width, depth, layout, bounds, carpetFootprintEnabled, electricalWallClearance(positionedItem)));
+  const placement = closestPlacementInRegions(positionedItem, placementRegions(width, depth, layout, bounds,
+    !reserveBounds && carpetFootprintEnabled, reserveBounds ? 0 : electricalWallClearance(positionedItem)));
 
   return {
     ...positionedItem,
