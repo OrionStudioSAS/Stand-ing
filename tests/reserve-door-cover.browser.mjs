@@ -67,7 +67,9 @@ const pageModule = `
 import React from 'react'; import { createRoot } from 'react-dom/client';
 import { ConfiguratorApp, withTechnicalOptionsMarker } from '/src/__reserve-door-cover-app.jsx';
 const scene = JSON.parse(sessionStorage.getItem('saved-door-scene')) || ${JSON.stringify(scene)};
-const rear = new URLSearchParams(location.search).has('rear');
+const params = new URLSearchParams(location.search);
+const rear = params.has('rear');
+if (params.has('corner')) scene.items[0].label = 'Réserve arrière droite';
 if (rear) scene.items[0].children.push({
   id: 'test-partition', label: 'Cloison latérale', type: 'partition-fixture', x: .5, z: .6,
   dimensions: { size: [.06, 2.5, 1.2] },
@@ -89,9 +91,10 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
       .replace("createRoot(document.getElementById('root')).render(<App />);", 'export { ConfiguratorApp, withTechnicalOptionsMarker };')
       .replace('  const [hoveredId, setHoveredId] = useState(null);', `
         useFrame(({ scene }) => {
-          const state = { planes: 0 };
+          const state = { planes: 0, strips: 0 };
           scene.traverse((node) => {
             if (node.material?.polygonOffsetFactor === -4) state.planes++;
+            if (node.name === 'reserve-door-cover-overlap') state.strips++;
             if (!node.isMesh || !['WallPaint_Simple_Reflective_1', 'MeshFabric_B01_18cm', 'Aluminum_Brushed_5cm', 'Porte_trad', 'MeshFabric_B01_18cm_1'].includes(node.material?.name)) return;
             const map = node.material.map;
             state[node.material.name] = map ? {
@@ -136,23 +139,23 @@ try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__reserve-door-test__`);
   await openCovers();
   const door = page.locator('.wall-cover-row').filter({ hasText: 'Porte de réserve' });
-  assert.match(await door.innerText(), /1 m × 2,5 m/);
-  assert.match(await door.innerText(), /253 € HT/);
+  assert.match(await door.innerText(), /1,12 m × 2,5 m/);
+  assert.match(await door.innerText(), /283,36 € HT/);
   await page.waitForFunction(() => window.doorMaterials?.WallPaint_Simple_Reflective_1 === null);
   const filename = 'door-art.svg';
   await door.locator('input[type=file]').setInputFiles({
     name: filename, mimeType: 'image/svg+xml',
-    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="250"><rect width="100" height="250" fill="#fd0020"/></svg>'),
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="112" height="250"><rect width="112" height="250" fill="#fd0020"/></svg>'),
   });
   const artApplied = () => page.waitForFunction(() => {
     const m = window.doorMaterials;
     return m?.WallPaint_Simple_Reflective_1?.pixel?.[0] === 253 && m.WallPaint_Simple_Reflective_1.channel === 1
-      && m.MeshFabric_B01_18cm?.pixel?.[0] === 253 && m.Aluminum_Brushed_5cm === null && m.planes === 0;
+      && m.MeshFabric_B01_18cm?.pixel?.[0] === 253 && m.Aluminum_Brushed_5cm === null && m.planes === 0 && m.strips === 2;
   });
   await artApplied();
   await page.waitForFunction(() => window.savedScene?.options.wallCovers['reserve-door:test-reserve:test-door']?.previewName === 'door-art.svg');
   const [surface] = await page.evaluate(() => window.reconstructDoor());
-  assert.deepEqual([surface.visibleWidth, surface.height, surface.previewName], [1, 2.5, filename]);
+  assert.deepEqual([surface.visibleWidth, surface.height, surface.previewName], [1.12, 2.5, filename]);
   await page.evaluate(() => sessionStorage.setItem('saved-door-scene', JSON.stringify(window.savedScene)));
   await page.reload();
   await openCovers();
@@ -167,6 +170,10 @@ try {
       && m.MeshFabric_B01_18cm_1?.pixel?.[0] === 253 && m.MeshFabric_B01_18cm_1.side === 0
       && m.WallPaint_Simple_Reflective_1 === null && m.MeshFabric_B01_18cm === null && m.Aluminum_Brushed_5cm === null;
   });
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__reserve-door-test__?rear&corner`);
+  await openCovers();
+  await page.waitForFunction(() => window.doorMaterials?.strips === 1);
+  assert.match(await door.innerText(), /1,06 m × 2,5 m/);
   assert.deepEqual(errors, []);
   console.log('Reserve door banner: upload -> one print across face and surround, not hardware -> autosave/BAT -> reload -> removal -> rear-facing GLB exterior');
 } finally {

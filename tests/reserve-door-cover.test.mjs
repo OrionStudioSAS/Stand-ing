@@ -8,18 +8,25 @@ import { wallCoverQuote } from '../src/wallCoverPricing.js';
 const door = { id: 'door', type: reserveDoorCoverType, x: .5, z: 1, rotation: 90 };
 const reserve = { id: 'reserve-1', x: 2, z: -1, rotation: 90, children: [door, { id: 'wall', type: 'partition' }] };
 
-test('only the V2 door gets its own printable surface and one linear metre', () => {
+test('only the V2 door gets a printable surface with the required wall overlaps', () => {
   const [surface, ...other] = reserveDoorCoverSurfaces([reserve]);
   assert.equal(other.length, 0);
-  assert.deepEqual([surface.visibleWidth, surface.height], [1, 2.5]);
+  assert.deepEqual([surface.visibleWidth, surface.height], [1.12, 2.5]);
   assert.equal(surface.sourceWall, undefined);
   assert.ok(Math.abs(surface.position[0] - 3) < 1e-10);
   assert.ok(Math.abs(surface.position[2] + 1.5) < 1e-10);
-  assert.equal(wallCoverQuote([surface], 0, 253).total, 253);
+  assert.equal(wallCoverQuote([surface], 0, 253).total, 283.36);
   assert.equal(wallCoverQuote([surface], 2, 288).total, 0);
   const cover = { enabled: true, previewUrl: 'art.png' };
   assert.equal(reserveDoorWithCover(door, reserve, { reserve: cover }), door);
-  assert.deepEqual(reserveDoorWithCover(door, reserve, { [surface.id]: cover }).reserveDoorCover, { ...cover, side: 1 });
+  assert.deepEqual(reserveDoorWithCover(door, reserve, { [surface.id]: cover }).reserveDoorCover, {
+    ...cover, side: 1, overlap: { left: .06, right: .06 }, size: { width: 1.12, height: 2.5 },
+  });
+  for (const [id, left, right] of [['back-left', .06, 0], ['back-right', 0, .06]]) {
+    const corner = { ...reserve, placementRule: { id } };
+    assert.equal(reserveDoorCoverSurfaces([corner])[0].width, 1.06);
+    assert.deepEqual(reserveDoorWithCover(door, corner, { [surface.id]: cover }).reserveDoorCover.overlap, { left, right });
+  }
   assert.equal(reserveDoorWithCover(door, reserve, { [surface.id]: { ...cover, enabled: false } }), door);
   assert.equal(reserveDoorWithCover(door, { ...reserve, id: 'reserve-2' }, { [surface.id]: cover }), door);
 });
@@ -86,4 +93,26 @@ test('maps the exterior reverse materials with readable UVs and leaves the insid
   assert.equal(oppositeLeaf.material.side, BackSide);
   assert.equal(oppositeSurround.material.side, FrontSide);
   assert.deepEqual([...oppositeLeaf.geometry.getAttribute('uv1').array], [1, 1, 0, 1, 0, 0, 1, 0]);
+});
+
+test('a corner overlap follows the exterior viewer, even on the reverse GLB face', () => {
+  for (const side of [1, -1]) {
+    const texture = new Texture();
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 2.5, 0], 3));
+    const panel = new Mesh(geometry, new MeshStandardMaterial({
+      name: side === 1 ? 'MeshFabric_B01_18cm' : 'MeshFabric_B01_18cm_1', map: texture,
+    }));
+    const group = new Group().add(panel);
+    projectReserveDoorCoverTexture(group, texture, side, { left: 0, right: .06 });
+    assert.equal(group.children.length, 2);
+    const strip = group.children[1];
+    const positions = strip.geometry.getAttribute('position');
+    assert.ok(Math.abs((positions.getX(1) - positions.getX(0)) - .06) < 1e-6);
+    assert.equal(side === 1 ? positions.getX(0) : positions.getX(1), side === 1 ? 1 : 0);
+    const stripUv = strip.geometry.getAttribute('uv1');
+    const doorUv = panel.geometry.getAttribute('uv1');
+    assert.equal(stripUv.getX(side === 1 ? 0 : 1), doorUv.getX(side === 1 ? 1 : 0));
+    assert.equal(stripUv.getX(side === 1 ? 1 : 0), 1);
+  }
 });

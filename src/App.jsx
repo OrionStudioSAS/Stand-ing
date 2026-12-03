@@ -1,6 +1,6 @@
 import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth } from './signatureArchVariants.js';
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
-import { isReserveDoorCoverMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverSize,
+import { isReserveDoorCoverMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild,
   reserveDoorCoverSurfaces, reserveDoorWithCover } from './reserveDoorCover.js';
 import { lastSceneSyncAt, sceneSyncLabel } from './sceneSyncInfo.js';
 import AssetBatElectricalPictoEditor from './AssetBatElectricalPictoEditor.jsx';
@@ -10879,13 +10879,14 @@ function reserveChoiceRows(rule, catalog = [], salonLabel = '') {
   const rows = [];
   if (rule?.includedType) {
     const entry = findCatalogEntry(catalog, rule.includedType);
+    const billable = Boolean(rule.chargeIncluded || isSignaturePackLabel(salonLabel));
     rows.push(reserveChoiceRow({
       type: rule.includedType,
       label: rule.includedLabel,
       entry,
       included: true,
-      billable: Boolean(rule.chargeIncluded),
-      price: rule.chargeIncluded ? reserveOptionPrice({}, entry, salonLabel) : 0,
+      billable,
+      price: billable ? reserveOptionPrice({}, entry, salonLabel) : 0,
     }));
   }
 
@@ -19732,15 +19733,26 @@ function isBasePackEligible(entry) {
 
 function sceneReserveRules(scene = {}) {
   const bands = reserveRuleBandsForPack(sceneOfferLabel(scene));
-  const normalized = normalizeReserveRules(
-    scene?.source_payload?.reserveRules
-    || scene?.source_payload?.reserve_rules
-    || scene?.source_payload?.pricing?.reserveRules
-    || scene?.options?.reserveRules
-    || scene?.source_payload?.options?.reserveRules
-    || {},
-    { bands },
-  );
+  const payload = scene.source_payload || {};
+  const options = { ...payload.options, ...scene.options };
+  const preset = scene.stand_presets?.base_config;
+  const savedRules = payload.reserveRules || payload.reserve_rules || payload.pricing?.reserveRules
+    || scene.options?.reserveRules || payload.options?.reserveRules || {};
+  const presetRules = preset?.reserveRules ?? preset?.options?.reserveRules;
+  const editableDraft = scene.status === 'created'
+    && ['not_started', 'draft'].includes(scene.client_status)
+    && !payload.exhibitor_view_only;
+  const selected = options.reserveOptionType;
+  let rules = savedRules;
+  if (editableDraft && presetRules && !options.reserveUpgradeEnabled) {
+    const area = Number(scene.dimensions?.width ?? scene.width_m) * Number(scene.dimensions?.depth ?? scene.depth_m);
+    const presetBand = activeReserveRule(presetRules, area, bands);
+    const savedBand = activeReserveRule(savedRules, area, bands);
+    // Keep an explicit scene choice, unless it was saved against newer pack rules than the snapshot.
+    if (!selected || (presetBand?.options.some((option) => option.type === selected)
+      && !savedBand?.options.some((option) => option.type === selected))) rules = presetRules;
+  }
+  const normalized = normalizeReserveRules(rules, { bands });
   if (scenePackBenefits(scene).mode !== 'allowance') return normalized;
   return Object.fromEntries(Object.entries(normalized).map(([bandId, rule]) => [bandId, { ...rule, chargeIncluded: true }]));
 }
@@ -19844,14 +19856,13 @@ function reserveRuleWithPackChoices(rule, rules = {}, catalogEntries = [], packL
   const includedArea = reserveAreaFromText(`${includedEntry?.label || rule.includedLabel || ''} ${rule.includedType}`);
   if (!includedEntry || !includedArea) return rule;
   const configuredTypes = configuredReserveAssetTypes(rules);
-  const explicitOptions = isSignature ? [] : normalizeComplementaryOptions(rule.options);
+  const explicitOptions = normalizeComplementaryOptions(rule.options).filter((option) => option.type !== rule.includedType);
   const explicitTypes = new Set(explicitOptions.map((option) => option.type));
   const options = [...configuredTypes].filter((type) => type !== rule.includedType && !explicitTypes.has(type)).flatMap((type) => {
     const entry = findCatalogEntry(catalogEntries, type);
     const area = reserveAreaFromText(`${entry?.label || ''} ${type}`);
     if (!entry?.isGroup || !isReserveCatalogEntry(entry) || !area) return [];
-    if (isSignature) return [{ type, label: entry.label, price: Math.max(0, area - includedArea) * 222 }];
-    const price = rule.chargeIncluded ? assetUnitPrice(entry, packLabel)
+    const price = rule.chargeIncluded || isSignature ? assetUnitPrice(entry, packLabel)
       : Math.max(0, assetUnitPrice(entry, packLabel) - assetUnitPrice(includedEntry, packLabel));
     return [{ type, label: entry.label, price }];
   });
@@ -25409,11 +25420,12 @@ function GlbModel({ item, selected, hovered, visualContext }) {
   const counterColorTexture = useExternalTexture(isWoodReceptionDeskItem(item) ? item.options?.binary2ColorImage : '', { flipY: false });
   const textureSlotImages = useTextureSlotImages(item);
   const doorCover = item.reserveDoorCover;
+  const doorCoverSize = doorCover?.size || { width: 1, height: 2.5 };
   const doorCoverPreview = useExternalTexture(doorCover?.previewUrl || '', {
     flipY: false, fit: 'contain', backgroundColor: '#ffffff',
-    coverSize: posterCoverTextureSize(reserveDoorCoverSize, 2200), ...normalizeImageFraming(doorCover),
+    coverSize: posterCoverTextureSize(doorCoverSize, 2200), ...normalizeImageFraming(doorCover),
   });
-  const doorCoverPlaceholder = useGenericWallCoverTexture(reserveDoorCoverSize.width, reserveDoorCoverSize.height, Boolean(doorCover && !doorCoverPreview));
+  const doorCoverPlaceholder = useGenericWallCoverTexture(doorCoverSize.width, doorCoverSize.height, Boolean(doorCover && !doorCoverPreview));
   const reserveDoorCoverTexture = doorCover ? (doorCoverPreview || doorCoverPlaceholder) : null;
   const mainImageTexture = useExternalTexture(partitionHeadMainImageUrl(item), partitionHeadMainImageTextureOptions(item, false));
   const exhibitorTexture = useMemo(() => (
@@ -25639,10 +25651,11 @@ function prepareLoadedModel(source, item = null, textureOptions = {}) {
 
     }
   });
-  if (textureOptions.reserveDoorCoverTexture) {
-    clone.userData.reserveDoorCoverResources = projectReserveDoorCoverTexture(clone, textureOptions.reserveDoorCoverTexture, item.reserveDoorCover?.side);
-  }
   const centered = centerModel(clone, item);
+  if (textureOptions.reserveDoorCoverTexture) {
+    centered.userData.reserveDoorCoverResources = projectReserveDoorCoverTexture(centered, textureOptions.reserveDoorCoverTexture,
+      item.reserveDoorCover?.side, item.reserveDoorCover?.overlap);
+  }
   // Added after centring so the halo never changes the model's size or anchor.
   addPartitionHeadGlow(centered, item);
   return centered;

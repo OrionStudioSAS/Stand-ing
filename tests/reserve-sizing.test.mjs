@@ -17,10 +17,12 @@ function runtime() {
   const api = vm.createContext({ isSiaePackLabel, siaeReserveRuleBands, electricalWallClearance, electricalClearanceRect, applyElectricalClearance,
     normalizePackLabel: label=>String(label).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),
     isSignaturePackLabel: (label) => label === 'Signature', reserveDoorColorForPack: () => '',
+    sceneOfferLabel: (scene) => scene.offer, scenePackBenefits: () => ({ mode: 'included' }),
+    reserveRuleBandsForPack: () => siaeReserveRuleBands,
     assetUnitPrice: () => 0, findCatalogEntry: (entries, type) => entries.find((entry) => entry.type === type),
     makeItem: (_type, _width, _depth, _layout, entry) => structuredClone(entry), constrainItem: (item) => item,
   });
-  for (const name of ['normalizeReserveRules', 'activeReserveRule', 'normalizeComplementaryOptions', 'configuredReserveAssetTypes', 'configuredReserveOptionType', 'reserveAreaFromText', 'isReserveCatalogEntry', 'reserveRuleWithPackChoices', 'firstPriceValue', 'reserveOptionPrice', 'makeAutomaticReserveItems']) {
+  for (const name of ['sceneReserveRules', 'normalizeReserveRules', 'activeReserveRule', 'normalizeComplementaryOptions', 'configuredReserveAssetTypes', 'configuredReserveOptionType', 'reserveAreaFromText', 'isReserveCatalogEntry', 'reserveRuleWithPackChoices', 'firstPriceValue', 'reserveOptionPrice', 'makeAutomaticReserveItems']) {
     const start = source.indexOf(`function ${name}(`);
     vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), api);
   }
@@ -37,7 +39,7 @@ test('only manual groups explicitly referenced by pack rules are requested, neve
   assert.equal(JSON.stringify(rule), before);
 });
 
-test('Signature offers only existing reserves referenced in other pack bands, charging 222 per extra square metre', () => {
+test('Signature offers configured reserves without inventing a surcharge', () => {
   const api = runtime();
   const rules = Object.fromEntries(groups.slice(0, 3).map((group, index) => [`signature-${index + 1}m2`, { id: `signature-${index + 1}m2`, includedType: group.type, includedLabel: group.label, options: [] }]));
   const before = JSON.stringify({ rules, groups });
@@ -48,8 +50,7 @@ test('Signature offers only existing reserves referenced in other pack bands, ch
     assert.equal(choices.options.length, 2);
     for (const option of choices.options) {
       const expected = groups.find((entry) => entry.type === option.type);
-      const expectedArea = api.reserveAreaFromText(expected.label);
-      assert.equal(option.price, Math.max(0, expectedArea - baseArea) * 222);
+      assert.equal(option.price, 0);
       const [item] = api.makeAutomaticReserveItems(choices, option.type, groups, 8, 4, 'left', 'Signature');
       assert.equal(item.type, expected.type);
       assert.equal(item.options.unitPrice, option.price);
@@ -62,6 +63,38 @@ test('Signature offers only existing reserves referenced in other pack bands, ch
   const noReserve = { id: 'signature-none', includedType: '', options: [] };
   assert.equal(api.reserveRuleWithPackChoices(noReserve, rules, groups, 'Signature'), noReserve);
   assert.equal(JSON.stringify({ rules, groups }), before);
+});
+
+test('Signature honours the rule price including explicit zero, then the catalog price', () => {
+  const api = runtime();
+  api.assetUnitPrice = entry => (entry ? 123 : 0);
+  const rules = { medium: { ...rule, options: [{ type: groups[2].type, price: '0' }] } };
+  const effective = api.reserveRuleWithPackChoices(rules.medium, rules, groups, 'Signature');
+  const [free] = api.makeAutomaticReserveItems(effective, groups[2].type, groups, 6, 4, 'u', 'Signature');
+  const [catalogPrice] = api.makeAutomaticReserveItems(effective, '', groups, 6, 4, 'u', 'Signature');
+  assert.equal(free.options.unitPrice, 0);
+  assert.equal(catalogPrice.options.unitPrice, 123);
+});
+
+test('SIAE drafts recover current preset supplements without replacing saved or validated choices', () => {
+  const api = runtime();
+  const savedRules = { medium: { includedType: groups[0].type, options: [] } };
+  const base_config = { reserveRules: { medium: { includedType: groups[0].type,
+    options: [{ type: groups[1].type, price: '96' }, { type: groups[2].type, price: '192' }] } } };
+  const draft = { offer: 'Équipé', status: 'created', client_status: 'draft', dimensions: { width: 6, depth: 4 },
+    stand_presets: { base_config }, source_payload: { reserveRules: savedRules } };
+  for (const scene of [draft, { ...draft, options: { reserveOptionType: groups[1].type } }]) {
+    const rules = api.sceneReserveRules(scene);
+    const effective = api.reserveRuleWithPackChoices(api.activeReserveRule(rules, 24, siaeReserveRuleBands), rules, groups, 'Équipé');
+    assert.deepEqual(Array.from(effective.options, option => Number(option.price)), [96, 192]);
+    const [selected] = api.makeAutomaticReserveItems(effective, groups[2].type, groups, 6, 4, 'u', 'Équipé');
+    assert.equal(selected.options.unitPrice, 192);
+  }
+  assert.equal(api.sceneReserveRules({ ...draft, client_status: 'configured' }).medium.options.length, 0);
+  const withSavedChoice = { ...draft, options: { reserveOptionType: groups[1].type }, source_payload: {
+    reserveRules: { medium: { ...savedRules.medium, options: [{ type: groups[1].type, price: '25' }] } },
+  } };
+  assert.equal(api.sceneReserveRules(withSavedChoice).medium.options[0].price, '25');
 });
 
 test('manual reserve composition, door offsets, accessories and configured supplements are identical across packs', () => {

@@ -1,7 +1,20 @@
-import { BackSide, Box3, ClampToEdgeWrapping, Float32BufferAttribute, FrontSide, Vector3 } from 'three';
+import { BackSide, Box3, BufferGeometry, ClampToEdgeWrapping, Float32BufferAttribute, FrontSide, Mesh, Vector3 } from 'three';
 
 export const reserveDoorCoverType = 'asset-porte-trad-droite-1000x2500mm-ht-poignee-droite--mx7jw05j';
-export const reserveDoorCoverSize = { width: 1, height: 2.5 };
+const wallOverlap = .06;
+
+function reserveDoorCoverOverlap(group) {
+  const placement = typeof group.placementRule === 'string' ? group.placementRule : group.placementRule?.id;
+  const label = `${group.label || ''} ${group.type || ''}`.normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[-_]/g, ' ');
+  const rightCorner = placement === 'back-right' || (!placement && /arriere droite|fond droit/.test(label));
+  const leftCorner = placement === 'back-left' || (!placement && /arriere gauche|fond gauche/.test(label));
+  return { left: rightCorner ? 0 : wallOverlap, right: leftCorner ? 0 : wallOverlap };
+}
+
+function reserveDoorCoverSize({ left, right }) {
+  return { width: Math.round((1 + left + right) * 100) / 100, height: 2.5 };
+}
 
 function coverId(group, child) {
   return `reserve-door:${group.id}:${child.id}`;
@@ -11,14 +24,15 @@ export function reserveDoorCoverSurfaces(groups = []) {
   const surfaces = groups.flatMap((group) => (group.children || [])
     .filter((child) => child.type === reserveDoorCoverType && child.id && group.id)
     .map((child) => {
+      const { width, height } = reserveDoorCoverSize(reserveDoorCoverOverlap(group));
       const angle = Number(group.rotation || 0) * Math.PI / 180;
       const x = Number(child.x || 0), z = Number(child.z || 0);
       return {
         id: coverId(group, child), label: 'Porte de réserve', kind: 'reserve-door',
-        width: reserveDoorCoverSize.width, visibleWidth: reserveDoorCoverSize.width, height: reserveDoorCoverSize.height,
+        width, visibleWidth: width, height,
         position: [
           Number(group.x || 0) + x * Math.cos(angle) + z * Math.sin(angle),
-          Number(group.y || 0) + Number(child.y || 0) + reserveDoorCoverSize.height / 2,
+          Number(group.y || 0) + Number(child.y || 0) + height / 2,
           Number(group.z || 0) - x * Math.sin(angle) + z * Math.cos(angle),
         ],
       };
@@ -43,7 +57,11 @@ export function reserveDoorOutsideSide(child, bounds) {
 export function reserveDoorWithCover(child, group, covers, structuralBounds) {
   if (child.type !== reserveDoorCoverType) return child;
   const cover = covers?.[coverId(group, child)];
-  return cover?.enabled ? { ...child, reserveDoorCover: { ...cover, side: reserveDoorOutsideSide(child, structuralBounds) } } : child;
+  if (!cover?.enabled) return child;
+  const overlap = reserveDoorCoverOverlap(group);
+  return { ...child, reserveDoorCover: {
+    ...cover, side: reserveDoorOutsideSide(child, structuralBounds), overlap, size: reserveDoorCoverSize(overlap),
+  } };
 }
 
 export function refreshReserveDoorCoverChild(child, templateChildren) {
@@ -73,21 +91,28 @@ export function isReserveDoorCoverMaterial(name, side) {
   return Boolean(reserveDoorCoverMaterialRole(name, side));
 }
 
-export function projectReserveDoorCoverTexture(model, sourceTexture, side = 1) {
+export function projectReserveDoorCoverTexture(model, sourceTexture, side = 1, overlap = { left: 0, right: 0 }) {
   const panel = new Box3();
   const targets = [];
+  let surroundMaterial;
   model.updateMatrixWorld(true);
   model.traverse((mesh) => {
     if (!mesh.isMesh || !mesh.geometry.getAttribute('position')) return;
     const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material])
       .filter((material) => material?.map === sourceTexture && isReserveDoorCoverMaterial(material.name, side));
     if (!materials.length) return;
-    if (materials.some((material) => reserveDoorCoverMaterialRole(material.name, side) === 'surround')) panel.expandByObject(mesh, true);
+    const surround = materials.find((material) => reserveDoorCoverMaterialRole(material.name, side) === 'surround');
+    if (surround) {
+      panel.expandByObject(mesh, true);
+      surroundMaterial = surround;
+    }
     targets.push({ mesh, materials });
   });
-  const width = panel.max.x - panel.min.x;
   const height = panel.max.y - panel.min.y;
-  if (!(width > 0 && height > 0)) return;
+  if (!(panel.max.x > panel.min.x && height > 0)) return;
+  const printMin = panel.min.x - (side === -1 ? overlap.right : overlap.left);
+  const printMax = panel.max.x + (side === -1 ? overlap.left : overlap.right);
+  const printU = x => side === -1 ? (printMax - x) / (printMax - printMin) : (x - printMin) / (printMax - printMin);
 
   // Project one print over the two front materials. Preserve the tiled UVs of the original model.
   const texture = sourceTexture.clone();
@@ -102,8 +127,7 @@ export function projectReserveDoorCoverTexture(model, sourceTexture, side = 1) {
     const uv = new Float32BufferAttribute(new Float32Array(positions.count * 2), 2);
     for (let i = 0; i < positions.count; i += 1) {
       point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
-      const u = (point.x - panel.min.x) / width;
-      uv.setXY(i, side === -1 ? 1 - u : u, (panel.max.y - point.y) / height);
+      uv.setXY(i, printU(point.x), (panel.max.y - point.y) / height);
     }
     mesh.geometry = mesh.geometry.clone();
     mesh.geometry.setAttribute('uv1', uv);
@@ -116,6 +140,27 @@ export function projectReserveDoorCoverTexture(model, sourceTexture, side = 1) {
       if (material.emissiveMap === sourceTexture) material.emissiveMap = texture;
       material.needsUpdate = true;
     }
+  }
+  // The added strips share the same projection, so the print continues without seams.
+  const z = side === -1 ? panel.min.z - .004 : panel.max.z + .004;
+  const toLocal = model.matrixWorld.clone().invert();
+  for (const [left, right] of [[printMin, panel.min.x], [panel.max.x, printMax]]) {
+    if (right <= left) continue;
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute([
+      left, panel.min.y, z, right, panel.min.y, z, right, panel.max.y, z, left, panel.max.y, z,
+    ], 3));
+    geometry.setAttribute('uv1', new Float32BufferAttribute([
+      printU(left), 1, printU(right), 1, printU(right), 0, printU(left), 0,
+    ], 2));
+    geometry.setIndex(side === -1 ? [0, 2, 1, 0, 3, 2] : [0, 1, 2, 0, 2, 3]);
+    geometry.computeVertexNormals();
+    geometry.applyMatrix4(toLocal);
+    const strip = new Mesh(geometry, surroundMaterial);
+    strip.name = 'reserve-door-cover-overlap';
+    strip.receiveShadow = true;
+    model.add(strip);
+    resources.push(geometry);
   }
   return resources;
 }

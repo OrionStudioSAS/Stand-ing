@@ -23,11 +23,11 @@ const childGeometry = (items) => items.map(({ id, type, x, y = 0, z, rotation, m
 const rule = { includedType: group.type, includedLabel: group.label, options: [{ type: small.type, label: small.label, price: 0 }, { type: large.type, label: large.label, price: 222 }] };
 const scene = { id: 'reserve-browser', client_name: 'Test réserve', offer: 'Signature', event_name: 'Test', dimensions: { width: 8, depth: 4 }, layout: 'left', items: [], options: {}, source_payload: { reserveRules: {
   'signature-1m2': { includedType: small.type, includedLabel: small.label, options: [] },
-  'signature-2m2': { includedType: group.type, includedLabel: group.label, options: [] },
+  'signature-2m2': rule,
   'signature-3m2': { includedType: large.type, includedLabel: large.label, options: [] }, large: rule,
 } } };
 const harness = `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{ConfiguratorApp,sceneAllAdminItems}from'/src/__reserve-sizing-app.jsx';window.reserveBatItems=sceneAllAdminItems;
-const original=${JSON.stringify(scene)};function Test(){const[scene,setScene]=useState(original);const[key,setKey]=useState(0);return <><div style={{position:'fixed',bottom:0,left:0,zIndex:9999,background:'white'}}><button onClick={()=>{window.reserveBankDelay=1200;setScene(window.savedScene);setKey(v=>v+1)}}>Reouvrir réserve</button><button onClick={()=>{setScene({...original,offer:'Équipé'});setKey(v=>v+1)}}>Pack Équipé test</button><button onClick={()=>{const rule={includedType:'reserve-fixture',includedLabel:'Réserve 2m² arrière gauche',options:[]};setScene({...original,source_payload:{reserveRules:{'signature-2m2':rule}}});setKey(v=>v+1)}}>Sans alternatives</button><button onClick={()=>{setScene({...original,options:{reserveOptionType:'reserve-sized-left-3m2'}});setKey(v=>v+1)}}>Ancien choix automatique</button><button onClick={()=>{setScene({...original,dimensions:{width:5,depth:4}});setKey(v=>v+1)}}>Base 1m2 test</button><button onClick={()=>{setScene({...original,dimensions:{width:8,depth:5}});setKey(v=>v+1)}}>Base 3m2 test</button></div><ConfiguratorApp key={key} initialScene={scene} isAdminViewer /></>};createRoot(document.getElementById('root')).render(<Test/>);`;
+const original=${JSON.stringify(scene)};function Test(){const[scene,setScene]=useState(original);const[key,setKey]=useState(0);return <><div style={{position:'fixed',bottom:0,left:0,zIndex:9999,background:'white'}}><button onClick={()=>{window.reserveBankDelay=1200;setScene(window.savedScene);setKey(v=>v+1)}}>Reouvrir réserve</button><button onClick={()=>{setScene({...original,offer:'Équipé',status:'created',client_status:'draft',dimensions:{width:6,depth:4},stand_presets:{base_config:{reserveRules:{medium:{includedType:'group-reserve-1m2-test',options:[{type:'reserve-fixture',price:96},{type:'group-reserve-3m2-test',price:192}]}}}}});setKey(v=>v+1)}}>Pack Équipé test</button><button onClick={()=>{const rule={includedType:'reserve-fixture',includedLabel:'Réserve 2m² arrière gauche',options:[]};setScene({...original,source_payload:{reserveRules:{'signature-2m2':rule}}});setKey(v=>v+1)}}>Sans alternatives</button><button onClick={()=>{setScene({...original,options:{reserveOptionType:'reserve-sized-left-3m2'}});setKey(v=>v+1)}}>Ancien choix automatique</button><button onClick={()=>{setScene({...original,dimensions:{width:5,depth:4}});setKey(v=>v+1)}}>Base 1m2 test</button><button onClick={()=>{setScene({...original,dimensions:{width:8,depth:5}});setKey(v=>v+1)}}>Base 3m2 test</button></div><ConfiguratorApp key={key} initialScene={scene} isAdminViewer /></>};createRoot(document.getElementById('root')).render(<Test/>);`;
 const box = (width, height, depth) => {
   const x = width / 2, z = depth / 2;
   return `o Fixture\nv ${-x} 0 ${-z}\nv ${x} 0 ${-z}\nv ${x} ${height} ${-z}\nv ${-x} ${height} ${-z}\nv ${-x} 0 ${z}\nv ${x} 0 ${z}\nv ${x} ${height} ${z}\nv ${-x} ${height} ${z}\nf 1 2 3 4\nf 5 8 7 6\nf 1 5 6 2\nf 4 3 7 8\nf 1 4 8 5\nf 2 6 7 3\n`;
@@ -84,11 +84,11 @@ try {
   await page.getByRole('button', { name: /^Réserve/ }).click();
   await pick(3).click();
   await page.waitForFunction(() => window.reserveTestItems.find((item) => item.autoReserve)?.type === 'group-reserve-3m2-test');
-  assert.equal(await page.evaluate(() => window.reserveTestItems.find((item) => item.autoReserve).options.unitPrice), 222);
+  assert.equal(await page.evaluate(() => window.reserveTestItems.find((item) => item.autoReserve).options.unitPrice), 192);
   await page.getByRole('button', { name: 'Base 1m2 test' }).click();
   await page.getByRole('button', { name: /^Réserve/ }).click();
   await pick(3).click();
-  await page.waitForFunction(() => window.reserveTestItems.find((item) => item.autoReserve)?.options?.unitPrice === 444);
+  await page.waitForFunction(() => window.reserveTestItems.find((item) => item.autoReserve)?.type === 'group-reserve-3m2-test' && window.reserveTestItems.find((item) => item.autoReserve)?.options?.unitPrice === 0);
   await page.getByRole('button', { name: 'Base 3m2 test' }).click();
   await page.getByRole('button', { name: /^Réserve/ }).click();
   await pick(2).click();
