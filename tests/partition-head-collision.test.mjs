@@ -1,3 +1,4 @@
+import { reserveDoorCoverSurfaces } from '../src/reserveDoorCover.js';
 import { electricalWallClearance, electricalClearanceRect, applyElectricalClearance } from '../src/electricalClearance.js';
 import { Box3, Matrix4, Vector3 } from 'three';
 import { signatureArchVariant, isSignatureLedArch, signatureArchFitsDepth } from '../src/signatureArchVariants.js';
@@ -16,7 +17,7 @@ function loadFunction(name, context) {
 }
 
 function collisionContext() {
-  const context = vm.createContext({ electricalWallClearance, electricalClearanceRect, applyElectricalClearance, signatureArchVariant, isSignatureLedArch, signatureArchFitsDepth,
+  const context = vm.createContext({ reserveDoorCoverSurfaces, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, signatureArchVariant, isSignatureLedArch, signatureArchFitsDepth,
     collisionPadding: 0,
     automaticMeterCoverItems: [],
     wallThickness: 0.06,

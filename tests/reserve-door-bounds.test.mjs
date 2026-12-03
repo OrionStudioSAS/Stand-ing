@@ -1,3 +1,4 @@
+import { refreshReserveDoorCoverChild } from '../src/reserveDoorCover.js';
 import { upgradeLegacySignatureArch } from '../src/signatureArchVariants.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,7 +7,7 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
 function runtime() {
-  const api = vm.createContext({ upgradeLegacySignatureArch,
+  const api = vm.createContext({ refreshReserveDoorCoverChild, isReserveSceneItem: (item) => /reserve|réserve/i.test(item.label || item.type), upgradeLegacySignatureArch,
     Layers: null, wallThickness: 0.06,
     isCeilingMountedItem: () => false, itemPlacementBoundsOverride: () => null,
     itemDefaultSize: (item) => item.dimensions.size, effectivePlacementRule: () => null,

@@ -1,5 +1,7 @@
 import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth } from './signatureArchVariants.js';
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
+import { isReserveDoorCoverMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverSize,
+  reserveDoorCoverSurfaces, reserveDoorWithCover } from './reserveDoorCover.js';
 import { lastSceneSyncAt, sceneSyncLabel } from './sceneSyncInfo.js';
 import AssetBatElectricalPictoEditor from './AssetBatElectricalPictoEditor.jsx';
 import { batElectricalPictosMetadata, normalizeBatElectricalPictos } from './batElectricalPicto.js';
@@ -20502,7 +20504,10 @@ function hydrateSceneItemFromCatalog(item, catalogEntries = []) {
   };
 
   if (isGroup && item.children?.length) {
-    hydrated.children = inheritGroupChildDepth(item.children, entry.children || []).map((child) => hydrateSceneItemFromCatalog(child, catalogEntries));
+    const children = isReserveSceneItem(hydrated)
+      ? item.children.map((child) => refreshReserveDoorCoverChild(child, entry.children || []))
+      : item.children;
+    hydrated.children = inheritGroupChildDepth(children, entry.children || []).map((child) => hydrateSceneItemFromCatalog(child, catalogEntries));
   }
 
   return hydrated;
@@ -21327,7 +21332,8 @@ function wallCoverSurfaceOptions(layout, width, depth, items = [], options = {})
     .filter((surface) => String(surface.id || '').includes('reserve') || surface.protectedBounds)
     .sort((a, b) => Number(b.length || 0) - Number(a.length || 0));
 
-  if (!reserveSurfaces.length) return wallSurfaces;
+  const doorSurfaces = splitForCovers ? reserveDoorCoverSurfaces(items.filter(isReserveSceneItem)) : [];
+  if (!reserveSurfaces.length) return [...wallSurfaces, ...doorSurfaces];
 
   const reserveFaceOffset = wallThickness / 2 + wallCoverSurfaceOffset;
   const maxReserveLength = Math.max(...reserveSurfaces.map((surface) => Number(surface.length || 0)));
@@ -21355,7 +21361,7 @@ function wallCoverSurfaceOptions(layout, width, depth, items = [], options = {})
     };
   }).filter((surface) => Number(surface.visibleWidth || surface.width || 0) >= minWallCoverDisplayWidth);
 
-  return [...wallSurfaces, ...mappedReserveSurfaces];
+  return [...wallSurfaces, ...mappedReserveSurfaces, ...doorSurfaces];
 }
 
 function wallCoverDisplaySegments(surface, items, width, depth, layout = 'back') {
@@ -23872,6 +23878,7 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
     setSelectedId(null);
   };
 
+  const itemVisualContext = useMemo(() => ({ ...visualContext, wallCovers }), [visualContext, wallCovers]);
   const counterPowerItems = includedCounterPowerItems(items, catalog);
   const floorItems = [...items, ...counterPowerItems].filter((item) => !isWallItem(item));
   const wallItems = items.filter((item) => isWallItem(item));
@@ -23918,7 +23925,7 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
             }
           }}
           onDragMove={dragFromPointer}
-          visualContext={visualContext}
+          visualContext={itemVisualContext}
         />
       </SceneAssembly>
     </Suspense>
@@ -23943,7 +23950,7 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
       {departures.map((item) => (
         <SceneAssembly key={`departing-${item.id}`} phase="departure" onComplete={() => finishDeparture(item.id)}>
           <Suspense fallback={null}>
-            <SceneItem item={item} items={items} width={width} depth={depth} visualContext={visualContext} />
+            <SceneItem item={item} items={items} width={width} depth={depth} visualContext={itemVisualContext} />
           </Suspense>
         </SceneAssembly>
       ))}
@@ -24735,8 +24742,8 @@ function drawMirroredTile(ctx, image, x, y, width, height, sourceX, sourceY, fli
   ctx.restore();
 }
 
-function useGenericWallCoverTexture(width = 1, height = 1) {
-  const texture = useMemo(() => createGenericWallCoverTexture(width, height), [width, height]);
+function useGenericWallCoverTexture(width = 1, height = 1, enabled = true) {
+  const texture = useMemo(() => enabled ? createGenericWallCoverTexture(width, height) : null, [width, height, enabled]);
   useEffect(() => () => texture?.dispose?.(), [texture]);
   return texture;
 }
@@ -25080,7 +25087,7 @@ function WallCoverSurfaces({ width, depth, layout, items = [], covers = {}, prev
   const surfaces = wallCoverSurfaceOptions(layout, width, depth, items, { splitForCovers: true });
   return (
     <group>
-      {surfaces.filter((surface) => wallCoverEnabledForSurface(covers, surface)).map((surface) => (
+      {surfaces.filter((surface) => surface.kind !== 'reserve-door' && wallCoverEnabledForSurface(covers, surface)).map((surface) => (
         <WallCoverSurface key={surface.id} surface={surface} preview={wallCoverPreviewForSurface(previews, surface)} />
       ))}
     </group>
@@ -25184,6 +25191,11 @@ function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standD
   const groupBounds = itemGroupBounds(item);
   const spinning = itemTurntableActive(item);
   const rotationRef = useTurntableRotation(rotationY, spinning);
+  const structure = useMemo(() => {
+    if (!isReserveSceneItem(item)) return null;
+    const children = (item.children || []).filter((child) => isReserveDoorChild(child) || normalizedItemText(child).includes('cloison'));
+    return children.length > 1 ? reserveWallCoverBounds({ ...item, children, x: 0, z: 0, rotation: 0 }) : null;
+  }, [item]);
   return (
     <group
       ref={rotationRef}
@@ -25202,7 +25214,7 @@ function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standD
       {isSignatureArchItem(item) && !visualContext?.technicalFloorActive && <SignatureArchFootprint item={item} standDepth={standDepth} />}
       {item.children?.map((child) => (
         <group key={child.id} position={[child.x || 0, groupChildRenderY(child), child.z || 0]} rotation={[0, ((child.rotation || 0) * Math.PI) / 180, 0]}>
-          <SceneItemContent item={reserveChildWithFinish(child, item)} selected={false} hovered={hovered} dragging={dragging} visualContext={visualContext} />
+          <SceneItemContent item={reserveDoorWithCover(reserveChildWithFinish(child, item), item, visualContext?.wallCovers, structure)} selected={false} hovered={hovered} dragging={dragging} visualContext={visualContext} />
         </group>
       ))}
       {selected && <SelectionFrame bounds={groupBounds} />}
@@ -25361,6 +25373,7 @@ function sceneItemModelSignature(item = {}) {
     modelSize: item.modelSize,
     dimensions: item.dimensions,
     options: item.options,
+    reserveDoorCover: item.reserveDoorCover,
     children: childSignatures,
   });
 }
@@ -25382,6 +25395,13 @@ function GlbModel({ item, selected, hovered, visualContext }) {
   const customImageTexture = useExternalTexture(isWoodReceptionDeskItem(item) ? item.options?.binary3ImageUrl : '', { flipY: false, coverSize: woodReceptionDeskImageCoverSize(item), fit: 'contain', backgroundColor: '#ffffff', ...normalizeImageFraming(item.options?.binary3ImageFraming) });
   const counterColorTexture = useExternalTexture(isWoodReceptionDeskItem(item) ? item.options?.binary2ColorImage : '', { flipY: false });
   const textureSlotImages = useTextureSlotImages(item);
+  const doorCover = item.reserveDoorCover;
+  const doorCoverPreview = useExternalTexture(doorCover?.previewUrl || '', {
+    flipY: false, fit: 'contain', backgroundColor: '#ffffff',
+    coverSize: posterCoverTextureSize(reserveDoorCoverSize, 2200), ...normalizeImageFraming(doorCover),
+  });
+  const doorCoverPlaceholder = useGenericWallCoverTexture(reserveDoorCoverSize.width, reserveDoorCoverSize.height, Boolean(doorCover && !doorCoverPreview));
+  const reserveDoorCoverTexture = doorCover ? (doorCoverPreview || doorCoverPlaceholder) : null;
   const mainImageTexture = useExternalTexture(partitionHeadMainImageUrl(item), partitionHeadMainImageTextureOptions(item, false));
   const exhibitorTexture = useMemo(() => (
     isPartitionHeadItem(item) ? createPartitionHeadInfoTexture(visualContext, item, { flipY: false }) : null
@@ -25393,9 +25413,11 @@ function GlbModel({ item, selected, hovered, visualContext }) {
     counterColorTexture,
     textureSlotImages,
     textureSlotFlipY: false,
+    reserveDoorCoverTexture,
     mainImageTexture,
     exhibitorTexture,
-  }) : null), [gltf, item, reserveDoorTexture, customImageTexture, counterColorTexture, textureSlotImages, mainImageTexture, exhibitorTexture]);
+  }) : null), [gltf, item, reserveDoorTexture, customImageTexture, counterColorTexture, textureSlotImages, mainImageTexture, exhibitorTexture, reserveDoorCoverTexture]);
+  useEffect(() => () => model?.userData.reserveDoorCoverResources?.forEach((resource) => resource.dispose()), [model]);
   return model ? <primitive object={model} dispose={null} /> : <MissingModelFallback item={item} selected={selected} hovered={hovered} />;
 }
 
@@ -25601,8 +25623,12 @@ function prepareLoadedModel(source, item = null, textureOptions = {}) {
       child.material = applyItemOptionMaterials(child.material, item, textureOptions, child.name);
       child.material = applyPoweredSurfaceMaterial(child.material, item);
       fitSignatureHeadStandardImage(child, item, textureOptions.mainImageTexture);
+
     }
   });
+  if (textureOptions.reserveDoorCoverTexture) {
+    clone.userData.reserveDoorCoverResources = projectReserveDoorCoverTexture(clone, textureOptions.reserveDoorCoverTexture, item.reserveDoorCover?.side);
+  }
   const centered = centerModel(clone, item);
   // Added after centring so the halo never changes the model's size or anchor.
   addPartitionHeadGlow(centered, item);
@@ -25780,6 +25806,9 @@ function applyItemOptionMaterials(material, item, textureOptions = {}, meshName 
   material = enhanceIcareChromeMaterial(material, item);
 
   const materialName = normalizeMaterialName(material.name);
+  if (textureOptions.reserveDoorCoverTexture && isReserveDoorCoverMaterial(materialName, item.reserveDoorCover?.side)) {
+    return materialWithTexture(material, textureOptions.reserveDoorCoverTexture);
+  }
   const doorColor = item?.options?.reserveDoorColorHex;
   if (doorColor && isReserveDoorPaintMaterial(materialName)) return reserveDoorFabricMaterial(material, item, textureOptions.reserveDoorTexture);
   if (item.options?.reserveFrameColorHex && isReserveFramePaintMaterial(materialName)) return reserveFramePaintMaterial(material, item);

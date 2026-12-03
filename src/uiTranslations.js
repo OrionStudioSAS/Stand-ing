@@ -2,6 +2,7 @@
 import { navbarEnglishUi, translateNavbarUi } from './navbarTranslations.js';
 export const englishUi = {
   ...navbarEnglishUi,
+  'Porte de réserve': 'Storage room door',
   'Ce fichier est vide. Choisissez le fichier original.': 'This file is empty. Choose the original file.',
   'Impossible de lire le PDF. Réexportez sa première page en PDF, JPG ou PNG.': 'Could not read this PDF. Export its first page again as a PDF, JPG or PNG.',
   'Impossible de lire cette image. Réexportez-la en JPG ou PNG, avec des dimensions réduites si elle est très grande.': 'Could not read this image. Export it again as JPG or PNG, reducing its dimensions if it is very large.',
