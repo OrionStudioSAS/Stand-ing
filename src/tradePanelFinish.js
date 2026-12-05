@@ -1,7 +1,23 @@
 import { Float32BufferAttribute, MeshStandardMaterial, Vector3 } from 'three';
 
+export function reservePartitionDoorEnds(partition, width, doors) {
+  const angle = Number(partition.rotation || 0) * Math.PI / 180;
+  return [-1, 1].filter(sign => doors.some(door => {
+    const frame = door.dimensions?.wallCoverFrameBounds;
+    if (!frame) return false;
+    const doorAngle = Number(door.rotation || 0) * Math.PI / 180;
+    if (Math.abs(Math.cos(angle - doorAngle)) > .1) return false;
+    const x = Number(partition.x || 0) + sign * width / 2 * Math.cos(angle) - Number(door.x || 0);
+    const z = Number(partition.z || 0) - sign * width / 2 * Math.sin(angle) - Number(door.z || 0);
+    const alongDoor = x * Math.cos(doorAngle) - z * Math.sin(doorAngle);
+    const acrossDoor = x * Math.sin(doorAngle) + z * Math.cos(doorAngle);
+    return Math.min(Math.abs(alongDoor - frame.minX), Math.abs(alongDoor - frame.maxX)) <= .045
+      && acrossDoor >= frame.minZ - .015 && acrossDoor <= frame.maxZ + .015;
+  }));
+}
+
 // Some catalog panels share one material between their broad faces and cut edges.
-export function whitenTradePanelEdges(model, isPanelMaterial) {
+export function whitenTradePanelEdges(model, isPanelMaterial, cottonEnds = [], cottonMaterial = null) {
   const resources = [];
   model.updateMatrixWorld(true);
   const a = new Vector3(), b = new Vector3(), c = new Vector3();
@@ -16,7 +32,9 @@ export function whitenTradePanelEdges(model, isPanelMaterial) {
       : [{ start: 0, count: index?.count ?? position.count, materialIndex: 0 }];
     const ranges = [];
     const whiteIndex = materials.length;
+    const cottonIndex = whiteIndex + 1;
     let hasEdge = false;
+    let hasCotton = false;
     for (const { start, count, materialIndex } of groups) {
       const panel = isPanelMaterial(materials[materialIndex]);
       for (let i = start; i + 2 < start + count; i += 3) {
@@ -25,8 +43,14 @@ export function whitenTradePanelEdges(model, isPanelMaterial) {
           a.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);
           b.fromBufferAttribute(position, index ? index.getX(i + 1) : i + 1).applyMatrix4(mesh.matrixWorld);
           c.fromBufferAttribute(position, index ? index.getX(i + 2) : i + 2).applyMatrix4(mesh.matrixWorld);
+          const end = Math.sign(a.x + b.x + c.x);
           const normal = b.sub(a).cross(c.sub(a)).normalize();
-          if (Math.abs(normal.z) < .6) { next = whiteIndex; hasEdge = true; }
+          if (Math.abs(normal.z) < .6) {
+            const cotton = cottonMaterial && Math.abs(normal.x) > .9 && cottonEnds.includes(end);
+            next = cotton ? cottonIndex : whiteIndex;
+            hasEdge = true;
+            hasCotton ||= Boolean(cotton);
+          }
         }
         const last = ranges.at(-1);
         if (last && last.materialIndex === next && last.start + last.count === i) last.count += 3;
@@ -38,7 +62,7 @@ export function whitenTradePanelEdges(model, isPanelMaterial) {
     mesh.geometry.clearGroups();
     ranges.forEach(({ start, count, materialIndex }) => mesh.geometry.addGroup(start, count, materialIndex));
     const edge = whiteTradePanelMaterial(materials.find(isPanelMaterial), 'White panel edge');
-    mesh.material = [...materials, edge];
+    mesh.material = hasCotton ? [...materials, edge, cottonMaterial] : [...materials, edge];
     resources.push(mesh.geometry, edge);
   });
   return resources;

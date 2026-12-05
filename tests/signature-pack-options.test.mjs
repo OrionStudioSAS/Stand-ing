@@ -148,6 +148,7 @@ test('Signature head follows each wall with its long model axis and correct wall
   const context = vm.createContext({ signatureFootprintPalette,
     isSignaturePartitionHeadItem: (item) => item.type === 'signature-head',
     isSmclPartitionHeadItem: (item) => item.type === 'smcl-head',
+    siaePartitionHeadPlacementBounds: () => null,
     isPartitionHeadItem: () => true,
     isPosterItem: () => false,
     itemGroupBounds: () => ({ minX: -0.08, maxX: 0.08, minZ: -0.25, maxZ: 0.25 }),

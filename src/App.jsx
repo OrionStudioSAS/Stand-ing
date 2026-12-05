@@ -2,7 +2,7 @@ import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatur
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
 import { isReserveDoorCoverMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverType,
   reserveDoorCoverSurfaces, reserveDoorWithCover } from './reserveDoorCover.js';
-import { projectDoorFabricUV, whitenTradePanelEdges, whiteTradePanelMaterial } from './tradePanelFinish.js';
+import { projectDoorFabricUV, reservePartitionDoorEnds, whitenTradePanelEdges, whiteTradePanelMaterial } from './tradePanelFinish.js';
 import { lastSceneSyncAt, sceneSyncLabel } from './sceneSyncInfo.js';
 import AssetBatElectricalPictoEditor from './AssetBatElectricalPictoEditor.jsx';
 import { batElectricalPictosMetadata, normalizeBatElectricalPictos } from './batElectricalPicto.js';
@@ -1600,7 +1600,8 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const hydratedItems = useMemo(() => resolveSurfaceAttachments(
     objectBankLoaded ? items.map((item) => {
       const hydrated = hydrateSceneItemFromCatalog(item, availableCatalog);
-      return electricalWallClearance(hydrated) || (isSmclPartitionHeadItem(hydrated) && isLockedPlacementRule(hydrated.placementRule))
+      return electricalWallClearance(hydrated) || ((isSmclPartitionHeadItem(hydrated) || siaePartitionHeadPlacementBounds(hydrated))
+        && isLockedPlacementRule(hydrated.placementRule))
         ? constrainItem(hydrated, width, depth, layout, genericCarpetFootprintEnabled) : hydrated;
     }) : items,
   ), [items, availableCatalog, objectBankLoaded, width, depth, layout, genericCarpetFootprintEnabled]);
@@ -18058,7 +18059,8 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
   const options = sceneLightingOptions(scene, { ...(scene.source_payload?.options || {}), ...(scene.options || {}) },
     scene.stand_presets?.base_config?.autoSpotsRule || scene.stand_presets?.base_config?.options?.autoSpotsRule);
   const manualItems = sceneAdminItems(scene, catalogEntries)
-    .map((item) => electricalWallClearance(item) || (isLockedPlacementRule(item.placementRule) && (!isWallItem(item) || isSmclPartitionHeadItem(item)))
+    .map((item) => electricalWallClearance(item) || (isLockedPlacementRule(item.placementRule)
+      && (!isWallItem(item) || isSmclPartitionHeadItem(item) || siaePartitionHeadPlacementBounds(item)))
       ? constrainItem(item, width, depth, layout, options.carpetFootprintEnabled !== false) : item)
     .filter((item) => !item.autoMeterCover
     && (!isSignatureScene(scene) || !isSignatureArchItem(item) || signatureArchFitsDepth(item, depth)));
@@ -22516,7 +22518,8 @@ function closestPlacementInRegions(item, regions) {
 function wallItemAxisRange(item, wall, width, depth) {
   const limits = wallAxisLimits(wall, width, depth);
   const bounds = wallItemAxisBounds(item, wall);
-  const sideMargin = isPartitionHeadItem(item) && !isSignaturePartitionHeadItem(item) && !isSmclPartitionHeadItem(item) && wall !== 'back' ? partitionHeadEdgeInset : 0;
+  const sideMargin = isPartitionHeadItem(item) && !isSignaturePartitionHeadItem(item) && !isSmclPartitionHeadItem(item)
+    && !siaePartitionHeadPlacementBounds(item) && wall !== 'back' ? partitionHeadEdgeInset : 0;
   return {
     min: limits.min - bounds.min + sideMargin,
     max: limits.max - bounds.max - sideMargin,
@@ -23016,15 +23019,16 @@ function applyWallPlacementRule(item, width, depth, layout) {
   };
   const rawAxis = axisByRule[rule.id] ?? range.min;
   const axis = smclPartitionHeadWallAxis(item, wall, rawAxis);
+  const placedAxis = Number(axis.toFixed(isPartitionHeadItem(item) ? 4 : 2));
 
   return {
     ...item,
     placementRule: rule,
     lockedPlacement: true,
     wall,
-    x: Number(axis.toFixed(isPartitionHeadItem(item) ? 4 : 2)),
+    x: placedAxis,
     y: wallItemCenterY(item),
-    z: wall === 'back' ? -depth / 2 + wallThickness : Number(axis.toFixed(2)),
+    z: wall === 'back' ? -depth / 2 + wallThickness : placedAxis,
     wallSide: null,
     wallSurface: null,
   };
@@ -23032,7 +23036,7 @@ function applyWallPlacementRule(item, width, depth, layout) {
 
 function smclPartitionHeadWallAxis(item, wall, rawAxis) {
   // Fixed heads anchor their solid support, not the upper overhang or accessory snap grid.
-  if (isSignaturePartitionHeadItem(item) || isSmclPartitionHeadItem(item)) return rawAxis;
+  if (isSignaturePartitionHeadItem(item) || isSmclPartitionHeadItem(item) || siaePartitionHeadPlacementBounds(item)) return rawAxis;
   return isPartitionHeadItem(item) && wall === 'back' ? rawAxis : snapWallAxis(rawAxis, item);
 }
 
@@ -23696,7 +23700,7 @@ function wallMountedNormalOffset(item, objectSurface = false) {
   if (isPartitionHeadItem(item)) {
     const bounds = itemGroupBounds(item);
     if (isSignaturePartitionHeadItem(item)) return wallFaceOffset - Number(bounds.minX || 0);
-    const gap = isSmclPartitionHeadItem(item) ? 0 : partitionHeadWallGap;
+    const gap = isSmclPartitionHeadItem(item) || siaePartitionHeadPlacementBounds(item) ? 0 : partitionHeadWallGap;
     return wallFaceOffset + gap - Number(bounds.minZ || 0);
   }
   const depth = Number(itemGroupSize(item)?.depth || item?.wallDepth || itemDefaultSize(item)?.[2] || 0.08);
@@ -25255,9 +25259,12 @@ function reserveChildWithFinish(child, parent, finish = null) {
   if (!color && !finish) return child;
   const text = normalizedItemText(child).replace(/[_-]+/g, ' ');
   const hasFrame = /cloison|reserve|\bporte\b(?!\s*(?:document|revue))/.test(text);
+  const reservePartition = Boolean(finish && /cloison|partition/.test(text));
   return { ...child, options: { ...child.options, reserveDoorColorHex: color,
     ...(hasFrame ? { reserveFrameColorHex: parent.options?.reserveFrameColorHex || color } : {}),
-    ...(finish && hasFrame ? { reserveFinish: finish, reservePartition: /cloison|partition/.test(text) } : {}),
+    ...(finish && hasFrame ? { reserveFinish: finish, reservePartition } : {}),
+    ...(reservePartition ? { reserveCottonEnds: reservePartitionDoorEnds(child, itemDefaultSize(child)[0],
+      (parent.children || []).filter(isReserveDoorChild)) } : {}),
   } };
 }
 
@@ -25663,8 +25670,11 @@ function prepareLoadedModel(source, item = null, textureOptions = {}) {
     centered.userData.tradePanelResources = projectDoorFabricUV(centered, textureOptions.reserveDoorTexture);
   }
   if (item?.options?.reservePartition || (item && isEquippedPartitionHeadItem(item))) {
+    const cottonEnds = item.options?.reserveCottonEnds || [];
+    const cotton = cottonEnds.length ? reserveDoorFabricMaterial({ name: 'Reserve door-side cotton', side: DoubleSide }, item, textureOptions.reserveDoorTexture) : null;
     centered.userData.tradePanelResources = whitenTradePanelEdges(centered,
-      material => /^(?:wallpaint_simple_reflective_5|laminate_d02_120cm_?\d*)$/i.test(material?.name || ''));
+      material => /^(?:wallpaint_simple_reflective_5|laminate_d02_120cm_?\d*)$/i.test(material?.name || ''), cottonEnds, cotton);
+    if (cotton) centered.userData.tradePanelResources.push(cotton);
   }
   if (textureOptions.reserveDoorCoverTexture) {
     centered.userData.reserveDoorCoverResources = projectReserveDoorCoverTexture(centered, textureOptions.reserveDoorCoverTexture,

@@ -175,6 +175,26 @@ test('SIAE supports span 60 cm from the inner edge and retain model depth and he
   assert.equal(context.siaePartitionHeadPlacementBounds(head), null);
 });
 
+test('SIAE fixed heads touch the wall face and its end without snapping', () => {
+  const context = collisionContext();
+  const width = 6.13, depth = 3.19;
+  for (const [side, label] of [['left', 'Gauche'], ['right', 'Droite']]) {
+    const item = { ...head, label: `Tête de Cloison SIAE ${label}`, dimensions: { size: [1.11, 2.99, .11] },
+      placementRule: { id: `outer-${side}`, locked: true } };
+    for (const layout of ['back', 'left', 'right', 'u']) {
+      const placed = context.applyWallPlacementRule(item, width, depth, layout);
+      const bounds = context.wallItemAxisBounds(placed, placed.wall);
+      const limits = context.wallAxisLimits(placed.wall, width, depth);
+      const end = placed.wall === 'back' && side === 'left' ? 'min' : 'max';
+      assert.ok(Math.abs(placed.x + bounds[end] - limits[end]) < 1e-8, `${side}/${layout}: end`);
+      const position = context.screenWorldPosition(placed, width, depth, []);
+      const normalDistance = placed.wall === 'back' ? position[2] + depth / 2
+        : placed.wall === 'left' ? position[0] + width / 2 : width / 2 - position[0];
+      assert.ok(Math.abs(normalDistance - .055 - .06) < 1e-8, `${side}/${layout}: wall face`);
+    }
+  }
+});
+
 test('SIAE wall collisions and banner exclusions follow the off-centre solid support on every wall', () => {
   const context = collisionContext();
   for (const side of ['Gauche', 'Droite']) {

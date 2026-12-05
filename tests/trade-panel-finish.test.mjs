@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three';
 import { orientReserveMeterFront } from '../src/electricalClearance.js';
-import { projectDoorFabricUV, whitenTradePanelEdges } from '../src/tradePanelFinish.js';
+import { projectDoorFabricUV, reservePartitionDoorEnds, whitenTradePanelEdges } from '../src/tradePanelFinish.js';
 
 const catalog = JSON.parse(readFileSync(new URL('./fixtures/reserve-structure-catalog.json', import.meta.url), 'utf8'));
 
@@ -36,6 +36,33 @@ test('the large faces keep their texture while the cut edges are white', () => {
   assert.equal(mesh.material[1].color.getHexString(), 'ffffff');
   assert.equal(mesh.material[1].map, null);
   assert.deepEqual(mesh.geometry.groups.map(group => [group.materialIndex, group.count]), [[1, 24], [0, 12]]);
+});
+
+test('only the partition ends that meet the door get cotton in the nine catalog reserves', () => {
+  for (const [, label, placement, rows] of catalog) {
+    const children = rows.map(([label, x, z, rotation, size, door]) => ({
+      label, x, z, rotation, size, dimensions: { wallCoverFrameBounds: door
+        ? { minX: -.5, maxX: .5, minZ: .058895, maxZ: .118895 } : null },
+    }));
+    const doors = children.filter(child => child.label === 'Porte');
+    const ends = children.filter(child => child.label === 'Cloison')
+      .flatMap(child => reservePartitionDoorEnds(child, child.size[0], doors));
+    assert.equal(ends.length, placement === 'back-center' ? 2 : 1, label);
+  }
+  const cotton = new MeshStandardMaterial({ color: '#555555', map: new Texture() });
+  const broad = new MeshStandardMaterial({ color: '#888888' });
+  for (const end of [-1, 1]) {
+    const mesh = new Mesh(new BoxGeometry(1, 2.5, .06), broad);
+    whitenTradePanelEdges(new Group().add(mesh), material => material === broad, [end], cotton);
+    assert.equal(mesh.material[2], cotton);
+    const cottonGroup = mesh.geometry.groups.find(group => group.materialIndex === 2);
+    assert.equal(cottonGroup.count, 6);
+    const index = mesh.geometry.getIndex(), positions = mesh.geometry.getAttribute('position');
+    for (let i = cottonGroup.start; i < cottonGroup.start + cottonGroup.count; i += 1) {
+      assert.equal(positions.getX(index.getX(i)), end * .5);
+    }
+    assert.equal(mesh.geometry.groups.filter(group => group.materialIndex === 1).reduce((sum, group) => sum + group.count, 0), 18);
+  }
 });
 
 test('the door fabric uses a metric projection without modifying the source geometry or a printed face', () => {
