@@ -8,6 +8,7 @@ export function electricalWallClearance(item = {}) {
 }
 
 export function applyElectricalClearance(items = [], width, depth, layout = 'back') {
+  items = items.map(orientReserveMeterFront);
   const leaves = [];
   const collect = (item, parent = { x: 0, z: 0, rotation: 0 }) => {
     const angle = parent.rotation * Math.PI / 180;
@@ -53,6 +54,29 @@ export function applyElectricalClearance(items = [], width, depth, layout = 'bac
   }
   const replace = item => changes.get(item) || (item.isGroup && item.children?.length ? {...item,children:item.children.map(replace)} : item);
   return changes.size ? items.map(replace) : items;
+}
+
+export function orientReserveMeterFront(group) {
+  const name = `${group.type || ''} ${group.label || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!group.isGroup || !group.children?.length || (!group.autoReserve && !group.dimensions?.isReserve && !name.includes('reserve'))) return group;
+  const structure = group.children.filter(child => /cloison|partition|porte(?![ -]*doc)|door/i.test(`${child.type} ${child.label}`))
+    .map(child => electricalItemBounds(child, { x: Number(child.x || 0), z: Number(child.z || 0), rotation: Number(child.rotation || 0) }));
+  if (structure.length < 2) return group;
+  const centerX = (Math.min(...structure.map(box => box.minX)) + Math.max(...structure.map(box => box.maxX))) / 2;
+  const centerZ = (Math.min(...structure.map(box => box.minZ)) + Math.max(...structure.map(box => box.maxZ))) / 2;
+  let changed = false;
+  const children = group.children.map(child => {
+    if (!/^asset-coffret-electrique(?:-|$)/.test(child.type || '') && !/^coffret [eé]lectrique$/i.test(child.label?.trim() || '')) return child;
+    const rotation = Number(child.rotation || 0);
+    const angle = rotation * Math.PI / 180;
+    // The accessible side of the meter GLB points along local +Z.
+    const towardInterior = (centerX - Number(child.x || 0)) * Math.sin(angle)
+      + (centerZ - Number(child.z || 0)) * Math.cos(angle);
+    if (towardInterior >= -.005) return child;
+    changed = true;
+    return { ...child, rotation: ((rotation + 180) % 360 + 360) % 360 };
+  });
+  return changed ? { ...group, children } : group;
 }
 
 function electricalItemBounds(item, transform) {

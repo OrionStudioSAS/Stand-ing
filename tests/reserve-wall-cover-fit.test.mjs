@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs';
 import { outsideDoorReserve } from './helpers/reserve-outside-door.mjs';
 const source=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 export function reserveCoverRuntime() {
- const api=vm.createContext({ reserveDoorCoverSurfaces,wallThickness:.06,fixedWallHeight:2.5,wallCoverSurfaceOffset:.008,reserveWallCoverEdgeInset:.02,minWallCoverDisplayWidth:.7,
+ const api=vm.createContext({ reserveDoorCoverSurfaces,wallThickness:.06,fixedWallHeight:2.5,wallCoverSurfaceOffset:.008,reserveFaceClearance:.0015,minWallCoverDisplayWidth:.7,
   Layers:null,effectivePlacementRule:asset=>asset.dimensions.placementRule,isCeilingMountedItem:()=>false,itemPlacementBoundsOverride:()=>null,itemDefaultSize:item=>item.dimensions.size,
   isWallItem:()=>false,isReserveSceneItem:()=>true,objectWallSurfaces:()=>[],wallCoverPartitionHeadBlocker:()=>null,
   availableWalls:layout=>['back',...(layout==='u'?['left','right']:layout==='right'?['right']:layout==='left'?['left']:[])].map(id=>({id})),

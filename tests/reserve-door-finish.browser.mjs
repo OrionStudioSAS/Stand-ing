@@ -76,7 +76,7 @@ function Test() {
       <ambientLight intensity={2} /><Probe /><Suspense fallback={null}>
         <StandScene width={6} depth={4} height={2.5} layout="u" items={items}
           selectedId={null} draggingId={null} viewAngle={0} interactive={false}
-          reserveWallFabricColor={fabric}
+          reserveWallFabricColor={pack === 'Confort' ? { hex: '#ffffff' } : fabric}
           carpetFootprintEnabled={false} reserveDoorColorHex={reserveDoorColorForPack(pack)} />
         {reference()}
       </Suspense></Canvas></div></>;

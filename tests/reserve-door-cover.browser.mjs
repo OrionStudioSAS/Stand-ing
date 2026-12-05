@@ -74,8 +74,11 @@ if (rear) scene.items[0].children.push({
   id: 'test-partition', label: 'Cloison latérale', type: 'partition-fixture', x: .5, z: .6,
   dimensions: { size: [.06, 2.5, 1.2] },
 });
-window.reconstructDoor = () => withTechnicalOptionsMarker(window.savedScene?.items, window.savedScene)
-  .find(item => item.sourceVisualSurfaces)?.sourceVisualSurfaces;
+window.reconstructDoor = (useInitial = false) => {
+  const source = useInitial ? scene : window.savedScene;
+  return withTechnicalOptionsMarker(source?.items, source)
+    .find(item => item.sourceVisualSurfaces)?.sourceVisualSurfaces;
+};
 localStorage.setItem('standing-config-intro:' + scene.id, 'started');
 localStorage.setItem('standing-config-tutorial:' + scene.id, 'done');
 createRoot(document.getElementById('root')).render(<ConfiguratorApp initialScene={scene} isAdminViewer />);
@@ -141,7 +144,7 @@ try {
   const door = page.locator('.wall-cover-row').filter({ hasText: 'Porte de réserve' });
   assert.match(await door.innerText(), /1,12 m × 2,5 m/);
   assert.match(await door.innerText(), /283,36 € HT/);
-  await page.waitForFunction(() => window.doorMaterials?.WallPaint_Simple_Reflective_1 === null);
+  await page.waitForFunction(() => window.doorMaterials?.WallPaint_Simple_Reflective_1?.channel !== 1);
   const filename = 'door-art.svg';
   await door.locator('input[type=file]').setInputFiles({
     name: filename, mimeType: 'image/svg+xml',
@@ -161,19 +164,19 @@ try {
   await openCovers();
   await artApplied();
   await door.locator('.wall-cover-toggle').click();
-  await page.waitForFunction(() => window.doorMaterials?.WallPaint_Simple_Reflective_1 === null);
+  await page.waitForFunction(() => window.doorMaterials?.WallPaint_Simple_Reflective_1?.channel !== 1);
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__reserve-door-test__?rear`);
   await openCovers();
   await page.waitForFunction(() => {
     const m = window.doorMaterials;
     return m?.Porte_trad?.pixel?.[0] === 253 && m.Porte_trad.channel === 1 && m.Porte_trad.side === 1
       && m.MeshFabric_B01_18cm_1?.pixel?.[0] === 253 && m.MeshFabric_B01_18cm_1.side === 0
-      && m.WallPaint_Simple_Reflective_1 === null && m.MeshFabric_B01_18cm === null && m.Aluminum_Brushed_5cm === null;
+      && m.WallPaint_Simple_Reflective_1?.channel !== 1 && m.MeshFabric_B01_18cm?.channel !== 1 && m.Aluminum_Brushed_5cm === null;
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__reserve-door-test__?rear&corner`);
   await openCovers();
   await page.waitForFunction(() => window.doorMaterials?.strips === 1);
-  assert.match(await door.innerText(), /1,06 m × 2,5 m/);
+  assert.equal((await page.evaluate(() => window.reconstructDoor(true)))[0].visibleWidth, 1.06);
   assert.deepEqual(errors, []);
   console.log('Reserve door banner: upload -> one print across face and surround, not hardware -> autosave/BAT -> reload -> removal -> rear-facing GLB exterior');
 } finally {

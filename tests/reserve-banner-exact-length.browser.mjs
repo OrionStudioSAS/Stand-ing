@@ -45,6 +45,15 @@ let browser;
 try{
  await server.listen();browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
+ await page.addInitScript(() => {
+  const fillText = CanvasRenderingContext2D.prototype.fillText;
+  const labels = new Set();
+  window.printDimensions = labels;
+  CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+   if (/^\d+,\d{2} × \d+,\d{2} m$/.test(text)) labels.add(text);
+   return fillText.call(this, text, ...args);
+  };
+ });
  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__reserve-exact__`);
  for(const count of [1,2]){
   if(count===2)await page.getByRole('button',{name:'Changer les cloisons'}).click();
@@ -53,6 +62,7 @@ try{
    await page.getByRole('button',{name:pack,exact:true}).click();
    await page.waitForFunction(expected=>window.exactCase?.right.visibleWidth===expected&&window.exactPlanes?.length===1&&Math.abs(window.exactPlanes[0].width-expected)<1e-8,length);
    assert.match(await page.locator('.wall-cover-row-main').innerText(),new RegExp(String(length).replace('.',',')));
+   await page.waitForFunction(label => window.printDimensions.has(label), `${String(length).replace('.', ',')} × 2,50 m`);
    const result=await page.evaluate(()=>{
     const {scene,group,right,covers}=window.exactCase,api=window.exactApi,before=JSON.stringify({scene,group,covers});
     const order=api.scenePurchaseOrder(scene,[]),marker=api.withTechnicalOptionsMarker([group],scene,[]).at(-1),bounds=api.reserveWallCoverBounds(group);
