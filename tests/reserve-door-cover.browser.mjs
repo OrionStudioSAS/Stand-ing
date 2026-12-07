@@ -26,6 +26,9 @@ const gql = {
     { attributes: { POSITION: 1, TEXCOORD_0: 2 }, indices: 3, material: 2 },
     { attributes: { POSITION: 0, TEXCOORD_0: 2 }, indices: 3, material: 3 },
     { attributes: { POSITION: 1, TEXCOORD_0: 2 }, indices: 3, material: 4 },
+    { attributes: { POSITION: 0, TEXCOORD_0: 2 }, indices: 3, material: 5 },
+    { attributes: { POSITION: 0, TEXCOORD_0: 2 }, indices: 3, material: 6 },
+    { attributes: { POSITION: 1, TEXCOORD_0: 2 }, indices: 3, material: 7 },
   ] }],
   materials: [
     { name: 'WallPaint_Simple_Reflective_1', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1] } },
@@ -33,6 +36,9 @@ const gql = {
     { name: 'Aluminum_Brushed_5cm' },
     { name: 'Porte_trad', doubleSided: true },
     { name: 'MeshFabric_B01_18cm_1', doubleSided: true },
+    { name: 'Plywood_A_50cm', pbrMetallicRoughness: { baseColorFactor: [.36, .18, .07, 1] } },
+    { name: 'Menuiserie', pbrMetallicRoughness: { baseColorFactor: [.36, .18, .07, 1] } },
+    { name: 'MeshFabric_B01_18cm_3', pbrMetallicRoughness: { baseColorFactor: [.36, .18, .07, 1] } },
   ],
   buffers: [{ byteLength: binary.length }],
   bufferViews: [
@@ -94,10 +100,13 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
       .replace("createRoot(document.getElementById('root')).render(<App />);", 'export { ConfiguratorApp, withTechnicalOptionsMarker };')
       .replace('  const [hoveredId, setHoveredId] = useState(null);', `
         useFrame(({ scene }) => {
-          const state = { planes: 0, strips: 0 };
+          const state = { planes: 0, strips: 0, finishes: {} };
           scene.traverse((node) => {
             if (node.material?.polygonOffsetFactor === -4) state.planes++;
             if (node.name === 'reserve-door-cover-overlap') state.strips++;
+            if (node.isMesh && ['Plywood_A_50cm', 'Menuiserie', 'MeshFabric_B01_18cm_3'].includes(node.material?.name)) {
+              state.finishes[node.material.name] = node.material.color.getHexString();
+            }
             if (!node.isMesh || !['WallPaint_Simple_Reflective_1', 'MeshFabric_B01_18cm', 'Aluminum_Brushed_5cm', 'Porte_trad', 'MeshFabric_B01_18cm_1'].includes(node.material?.name)) return;
             const map = node.material.map;
             state[node.material.name] = map ? {
@@ -144,7 +153,13 @@ try {
   const door = page.locator('.wall-cover-row').filter({ hasText: 'Porte de réserve' });
   assert.match(await door.innerText(), /1,12 m × 2,5 m/);
   assert.match(await door.innerText(), /283,36 € HT/);
-  await page.waitForFunction(() => window.doorMaterials?.WallPaint_Simple_Reflective_1?.channel !== 1);
+  await page.waitForFunction(() => window.doorMaterials?.finishes?.Menuiserie);
+  const bare = await page.evaluate(() => window.doorMaterials);
+  assert.notEqual(bare.finishes.Menuiserie, 'ffffff');
+  assert.equal(bare.finishes.Plywood_A_50cm, bare.finishes.Menuiserie);
+  assert.equal(bare.finishes.MeshFabric_B01_18cm_3, 'ffffff');
+  assert.equal(bare.WallPaint_Simple_Reflective_1, null);
+  assert.equal(bare.Porte_trad, null);
   const filename = 'door-art.svg';
   await door.locator('input[type=file]').setInputFiles({
     name: filename, mimeType: 'image/svg+xml',

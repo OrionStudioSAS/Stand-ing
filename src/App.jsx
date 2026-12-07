@@ -1,7 +1,7 @@
 import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth } from './signatureArchVariants.js';
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
 import { assetSourceFormat, makeAssetSourceDownload } from './assetSourceDownload.js';
-import { isReserveDoorCoverMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverType,
+import { isReserveDoorCoverMaterial, isReserveDoorSurroundMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverType,
   reserveDoorCoverSurfaces, reserveDoorWithCover } from './reserveDoorCover.js';
 import { projectDoorFabricUV, reservePartitionDoorEnds, whitenTradePanelEdges, whiteTradePanelMaterial } from './tradePanelFinish.js';
 import { lastSceneSyncAt, sceneSyncLabel } from './sceneSyncInfo.js';
@@ -25895,15 +25895,16 @@ function applyItemOptionMaterials(material, item, textureOptions = {}, meshName 
   }
   const doorColor = item?.options?.reserveDoorColorHex;
   if (item?.type === reserveDoorCoverType) {
-    if (/^(?:meshfabric_b01_18cm_3|plywood_a_50cm|menuiserie|plastic_simple_shiny_black_2)$/.test(materialName)) {
+    if (/^(?:meshfabric_b01_18cm_3|plastic_simple_shiny_black_2)$/.test(materialName)) {
       return whiteTradePanelMaterial(material);
     }
-    if (doorColor && (isReserveDoorCoverMaterial(materialName, 1) || isReserveDoorCoverMaterial(materialName, -1))) {
+    if (doorColor && isReserveDoorSurroundMaterial(materialName)) {
       return reserveDoorFabricMaterial(material, item, textureOptions.reserveDoorTexture);
     }
+  } else {
+    if (doorColor && isReserveDoorPaintMaterial(materialName)) return reserveDoorFabricMaterial(material, item, textureOptions.reserveDoorTexture);
+    if (item.options?.reserveFrameColorHex && isReserveFramePaintMaterial(materialName)) return reserveFramePaintMaterial(material, item);
   }
-  if (doorColor && isReserveDoorPaintMaterial(materialName)) return reserveDoorFabricMaterial(material, item, textureOptions.reserveDoorTexture);
-  if (item.options?.reserveFrameColorHex && isReserveFramePaintMaterial(materialName)) return reserveFramePaintMaterial(material, item);
   if (isSignatureArchItem(item) && isSignatureArchColorMaterial(materialName, material)) {
     return signatureArchPaintMaterial(material, item?.options?.signatureArchColorHex || '#bebebe');
   }
