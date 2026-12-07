@@ -49,6 +49,7 @@ import { clampHangingSignBottom, effectiveHangingLimit, hangingSignBodyHeight } 
 import { normalizePartitionHeadVisuals, partitionHeadUsesDifferentVisuals, patchPartitionHeadVisuals, withPartitionHeadVisualMode } from './partitionHeadVisuals.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import {
+  Accessibility,
   AlertTriangle,
   Armchair,
   ArrowRight,
@@ -275,6 +276,8 @@ const technicalStraightTrimFlange = 0.042; // top flange of the 40 × 40 angle, 
 const technicalSlopedTrimOverhang = 0.1;
 const technicalRampGap = 0.1;
 const technicalRampCornerMargin = 0.05;
+const technicalRampStep = 0.25;
+const technicalRampClearZoneSize = 1;
 const blankTextureDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
 const textureRetryAttempts = 6;
 const textureRetryBaseDelay = 320;
@@ -1735,6 +1738,9 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     width, depth, layout, floor: selectedTechnicalFloor, trimType: effectiveTechnicalFloorTrimType, footprints: technicalFloorFootprints, obstacles: technicalFloorObstacles,
   }), [width, depth, layout, selectedTechnicalFloor, effectiveTechnicalFloorTrimType, technicalFloorFootprints, technicalFloorObstacles]);
   const technicalFloorRamps = useMemo(() => normalizeTechnicalFloorRamps(technicalFloorRampsState, technicalFloorContext), [technicalFloorRampsState, technicalFloorContext]);
+  const technicalFloorRampConflicts = useMemo(() => technicalRampClearZoneConflicts(technicalFloorRamps, {
+    width, depth, layout, floor: selectedTechnicalFloor, items: visibleSceneItems,
+  }), [technicalFloorRamps, width, depth, layout, selectedTechnicalFloor, visibleSceneItems]);
   const technicalFloorRampX = technicalFloorRamps.find((ramp) => ramp.edge === 'front')?.offset || 0;
   // A ramp drag disables the camera: release it as soon as that ramp is no
   // longer on screen (removed, floor or ramps hidden, read-only view).
@@ -3260,6 +3266,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
                 technicalFloor={selectedTechnicalFloor}
                 technicalFloorTrimType={effectiveTechnicalFloorTrimType}
                 technicalFloorRamps={technicalFloorRamps}
+                technicalFloorRampConflicts={technicalFloorRampConflicts}
                 onTechnicalFloorRampChange={readOnly ? undefined : updateTechnicalFloorRamp}
                 technicalFloorFootprints={technicalFloorFootprints}
                 onTechnicalFloorRampDragChange={setTechnicalFloorRampDragging}
@@ -3412,6 +3419,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
             technicalFloorType={technicalFloorType}
             technicalFloorTrimType={effectiveTechnicalFloorTrimType}
             technicalFloorRamps={technicalFloorRamps}
+            technicalFloorRampConflicts={technicalFloorRampConflicts}
             technicalFloorFootprintEnabled={carpetFootprintEnabled && !isSignatureStand}
             technicalFloorSignature={isSignatureStand}
             technicalFloorArches={signatureArchItems}
@@ -5914,6 +5922,7 @@ function OptionsStepPanel({
   technicalFloorType,
   technicalFloorTrimType,
   technicalFloorRamps = [],
+  technicalFloorRampConflicts = {},
   technicalFloorFootprintEnabled = false,
   technicalFloorSignature = false,
   technicalFloorArches = [],
@@ -6082,6 +6091,7 @@ function OptionsStepPanel({
           archItems={technicalFloorArches}
           rampContext={technicalFloorContext}
           ramps={technicalFloorRamps}
+          rampConflicts={technicalFloorRampConflicts}
           disabled={readOnly}
           onFloorType={onTechnicalFloorType}
           onTrimType={onTechnicalFloorTrimType}
@@ -10618,7 +10628,7 @@ function technicalFloorPreviewArches(archItems = []) {
   });
 }
 
-function TechnicalFloorOptionCard({ floorType, trimType, area, layout, standWidth = 0, standDepth = 0, carpetColor = null, footprintColor = null, footprintEnabled = false, signature = false, archItems = [], rampContext = null, ramps = [], disabled = false, onFloorType, onTrimType, onAddRamp, onRemoveRamp }) {
+function TechnicalFloorOptionCard({ floorType, trimType, area, layout, standWidth = 0, standDepth = 0, carpetColor = null, footprintColor = null, footprintEnabled = false, signature = false, archItems = [], rampContext = null, ramps = [], rampConflicts = {}, disabled = false, onFloorType, onTrimType, onAddRamp, onRemoveRamp }) {
   const t = useT();
   const tr = useUiText();
   const selectedFloor = technicalFloorOptions.find((option) => option.id === floorType) || null;
@@ -10719,6 +10729,9 @@ function TechnicalFloorOptionCard({ floorType, trimType, area, layout, standWidt
                 <span className="floor-qv-ramp-copy">
                   <strong>{t('floor_ramp_label', { height: formatNumber(selectedFloor.height * 100) })}</strong>
                   <small>{t('floor_ramp_side', { side: t(`floor_edge_${ramp.edge}`) })} · {formatNumber(technicalRampWidth(ramp, rampSize) * 100)} × {formatNumber(rampSize.depth * 100)} cm{ramp.width ? ` · ${t('floor_ramp_on_footprint')}` : ''}</small>
+                  {rampConflicts[ramp.id]?.length ? (
+                    <small className="floor-qv-ramp-warning"><AlertTriangle size={12} />{t('floor_ramp_clear_zone_blocked', { items: [...new Set(rampConflicts[ramp.id].map((item) => tr(item.label || '') || t('floor_ramp_clear_zone_item')))].join(', ') })}</small>
+                  ) : null}
                 </span>
                 {ramps.length > 1 && (
                   <button type="button" className="floor-qv-ramp-remove" disabled={disabled} onClick={() => onRemoveRamp?.(ramp.id)} aria-label={t('floor_ramp_remove')} title={t('floor_ramp_remove')}><X size={14} /></button>
@@ -10728,6 +10741,7 @@ function TechnicalFloorOptionCard({ floorType, trimType, area, layout, standWidt
             <button type="button" className="floor-qv-ramp-add" disabled={disabled || !canAddRamp} onClick={() => onAddRamp?.()}><Plus size={14} />{t('floor_ramp_add')}</button>
           </div>
           <p className="floor-qv-hint"><Move size={13} />{t('floor_ramp_hint')}</p>
+          <p className="floor-qv-hint"><Accessibility size={13} />{t('floor_ramp_clear_zone_hint')}</p>
         </div>
       )}
 
@@ -18796,6 +18810,64 @@ function technicalRampOffsetRange(edge, bounds, ramp) {
   return { min: bounds.minZ + half + technicalRampCornerMargin, max: bounds.maxZ - ramp.depth - half - technicalRampCornerMargin };
 }
 
+// Ramps move in 25 cm steps, measured from the slab corner (left corner on the aisle side,
+// back corner on a side): the two ends of the edge stay reachable so a ramp can still sit flush.
+function technicalRampGridOffsets(edge, bounds, size) {
+  const range = technicalRampOffsetRange(edge, bounds, size);
+  if (range.max < range.min) return [];
+  const origin = (edge === 'front' ? bounds.minX : bounds.minZ) + size.width / 2;
+  const offsets = [range.min, range.max];
+  for (let k = Math.ceil((range.min - origin) / technicalRampStep - 1e-6); origin + k * technicalRampStep <= range.max + 1e-6; k += 1) {
+    offsets.push(origin + k * technicalRampStep);
+  }
+  return [...new Set(offsets.map((offset) => Math.round(offset * 1000) / 1000))].sort((a, b) => a - b);
+}
+
+function snapTechnicalRampOffset(edge, bounds, size, value) {
+  const offsets = technicalRampGridOffsets(edge, bounds, size);
+  if (!offsets.length) return Number(value || 0);
+  return offsets.reduce((best, offset) => (Math.abs(offset - value) < Math.abs(best - value) ? offset : best), offsets[0]);
+}
+
+// PMR rule: a free 1 m deep landing (as wide as the ramp, at least 1 m) right behind the top of
+// each ramp, in floor-local coordinates and clipped to the slab.
+function technicalRampClearZoneRect(ramp, bounds, size) {
+  const rect = technicalRampRect(ramp, bounds, size);
+  const span = Math.max(technicalRampClearZoneSize, technicalRampWidth(ramp, size));
+  const centre = Number(ramp.offset || 0);
+  const along = [centre - span / 2, centre + span / 2];
+  let zone;
+  if (ramp.edge === 'left') zone = { minX: rect.maxX, maxX: rect.maxX + technicalRampClearZoneSize, minZ: along[0], maxZ: along[1] };
+  else if (ramp.edge === 'right') zone = { minX: rect.minX - technicalRampClearZoneSize, maxX: rect.minX, minZ: along[0], maxZ: along[1] };
+  else zone = { minX: along[0], maxX: along[1], minZ: rect.minZ - technicalRampClearZoneSize, maxZ: rect.minZ };
+  return {
+    minX: Math.max(bounds.minX, zone.minX),
+    maxX: Math.min(bounds.maxX, zone.maxX),
+    minZ: Math.max(bounds.minZ, zone.minZ),
+    maxZ: Math.min(bounds.maxZ, zone.maxZ),
+  };
+}
+
+// Floor items standing in a ramp's PMR landing, keyed by ramp id (only ramps with a conflict).
+function technicalRampClearZoneConflicts(ramps = [], { width, depth, layout, floor, items = [] } = {}) {
+  if (!floor || !ramps.length) return {};
+  const size = technicalRampDimensions(floor.height);
+  const bounds = technicalFloorSlabBounds(width, sceneFloorDepth(layout, depth), layout, 'straight');
+  const floorCenterZ = sceneFloorCenterZ(layout);
+  const boxes = items.map((item) => {
+    let box = null;
+    try { box = itemCollisionBox(item); } catch { box = null; }
+    return box ? { item, rect: { minX: box.minX, maxX: box.maxX, minZ: box.minZ - floorCenterZ, maxZ: box.maxZ - floorCenterZ } } : null;
+  }).filter(Boolean);
+  const conflicts = {};
+  ramps.forEach((ramp) => {
+    const zone = technicalRampClearZoneRect(ramp, bounds, size);
+    const blocking = boxes.filter(({ rect }) => rectOverlapArea(zone, rect) > 0.0005).map(({ item }) => item);
+    if (blocking.length) conflicts[ramp.id] = blocking;
+  });
+  return conflicts;
+}
+
 function technicalRampEdges(bounds, ramp) {
   return bounds.edges.filter((edge) => {
     const range = technicalRampOffsetRange(edge, bounds, ramp);
@@ -18934,11 +19006,16 @@ function technicalRampValidPlacement(edge, desired, { bounds, size, footprints =
       // Front ramps on a footprint are handled above; side ramps must be fully on or fully off it.
       return edge === 'front' || !rectContains(footprint, rect);
     });
-    for (let distance = 0; distance <= span + 0.005; distance += 0.01) {
-      const found = (distance ? [clamped - distance, clamped + distance] : [clamped])
+    // 25 cm grid first; the fine search only kicks in when no grid step is free (e.g. squeezed
+    // between a partition head and another ramp).
+    let found = technicalRampGridOffsets(edge, bounds, size)
+      .sort((a, b) => Math.abs(a - clamped) - Math.abs(b - clamped))
+      .find(valid);
+    for (let distance = 0; found === undefined && distance <= span + 0.005; distance += 0.01) {
+      found = (distance ? [clamped - distance, clamped + distance] : [clamped])
         .find((offset) => offset >= range.min - 0.0001 && offset <= range.max + 0.0001 && valid(offset));
-      if (found !== undefined) { candidates.push({ offset: found, width: null, distance: Math.abs(found - target) }); break; }
     }
+    if (found !== undefined) candidates.push({ offset: found, width: null, distance: Math.abs(found - target) });
   }
   if (!candidates.length) return null;
   const best = candidates.sort((a, b) => a.distance - b.distance)[0];
@@ -23909,7 +23986,7 @@ function canAnimateSceneDeparture(item) {
   return shopCartItemVisible(item) && !item.autoMeterCover;
 }
 
-function StandScene({ width, depth, height, layout, animationReady = true, items, catalog = [], selectedId, setSelectedId, draggingId, setDraggingId, onDragMove, viewAngle, carpetColor, carpetFootprintColor, carpetFootprintEnabled = true, wallFabricColor, reserveWallFabricColor = null, reserveDoorColorHex = '', wallCovers = {}, wallCoverPreviews = {}, technicalFloor = null, technicalFloorTrimType = 'straight', technicalFloorRamps = [], technicalFloorFootprints = [], onTechnicalFloorRampChange, onTechnicalFloorRampDragChange, technicalFloorRampDraggingId = null, interactive = true, hoverEnabled = true, canEditLockedItems = false, visualContext = null, sceneConstraint = null, sceneConstraints = null, selectedToolbar = null }) {
+function StandScene({ width, depth, height, layout, animationReady = true, items, catalog = [], selectedId, setSelectedId, draggingId, setDraggingId, onDragMove, viewAngle, carpetColor, carpetFootprintColor, carpetFootprintEnabled = true, wallFabricColor, reserveWallFabricColor = null, reserveDoorColorHex = '', wallCovers = {}, wallCoverPreviews = {}, technicalFloor = null, technicalFloorTrimType = 'straight', technicalFloorRamps = [], technicalFloorRampConflicts = {}, technicalFloorFootprints = [], onTechnicalFloorRampChange, onTechnicalFloorRampDragChange, technicalFloorRampDraggingId = null, interactive = true, hoverEnabled = true, canEditLockedItems = false, visualContext = null, sceneConstraint = null, sceneConstraints = null, selectedToolbar = null }) {
   const [hoveredId, setHoveredId] = useState(null);
   const { departures, finishDeparture } = useSceneDepartures(items, canAnimateSceneDeparture);
   const dragPointerOffset = useRef({ x: 0, z: 0 });
@@ -24000,7 +24077,7 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
     <group position={cameraPivot} onPointerMissed={clearSceneSelection}>
       {interactive && <DragSurface width={width} depth={depth} layout={layout} carpetFootprintEnabled={carpetFootprintEnabled} sceneOffset={cameraPivot} draggingId={draggingId} draggingItem={draggingItem} onDragPointer={dragFromPointer} onDragMove={(point) => onDragMove(applyDragPointerOffset(point, dragPointerOffset.current))} onClearHover={() => setHoveredId(null)} onDeselect={clearSceneSelection} />}
       <SceneAssembly phase="floor" ready={animationReady}>
-        <Floor width={width} depth={depth} layout={layout} carpetColor={carpetColor} carpetFootprintColor={carpetFootprintColor} carpetFootprintEnabled={carpetFootprintEnabled} technicalFloor={technicalFloor} technicalFloorTrimType={technicalFloorTrimType} technicalFloorRamps={technicalFloorRamps} technicalFloorFootprints={technicalFloorFootprints} onTechnicalFloorRampChange={onTechnicalFloorRampChange} onTechnicalFloorRampDragChange={onTechnicalFloorRampDragChange} technicalFloorRampDraggingId={technicalFloorRampDraggingId} interactive={interactive} sceneOffset={cameraPivot} />
+        <Floor width={width} depth={depth} layout={layout} carpetColor={carpetColor} carpetFootprintColor={carpetFootprintColor} carpetFootprintEnabled={carpetFootprintEnabled} technicalFloor={technicalFloor} technicalFloorTrimType={technicalFloorTrimType} technicalFloorRamps={technicalFloorRamps} technicalFloorRampConflicts={technicalFloorRampConflicts} technicalFloorFootprints={technicalFloorFootprints} onTechnicalFloorRampChange={onTechnicalFloorRampChange} onTechnicalFloorRampDragChange={onTechnicalFloorRampDragChange} technicalFloorRampDraggingId={technicalFloorRampDraggingId} interactive={interactive} sceneOffset={cameraPivot} />
         <Text position={[0, 0.018, depth / 2 - 0.18]} rotation={[-Math.PI / 2, 0, 0]} fontSize={0.15} color="#6b6458">{width}m x {depth}m</Text>
       </SceneAssembly>
       <SceneAssembly phase="walls" delay={110} ready={animationReady}>
@@ -24143,7 +24220,7 @@ function SceneConstraintColumn({ constraint }) {
   );
 }
 
-function Floor({ width, depth, layout, carpetColor, carpetFootprintColor, carpetFootprintEnabled = true, technicalFloor = null, technicalFloorTrimType = 'straight', technicalFloorRamps = [], technicalFloorFootprints = [], onTechnicalFloorRampChange, onTechnicalFloorRampDragChange, technicalFloorRampDraggingId = null, interactive = true, sceneOffset = [0, 0, 0] }) {
+function Floor({ width, depth, layout, carpetColor, carpetFootprintColor, carpetFootprintEnabled = true, technicalFloor = null, technicalFloorTrimType = 'straight', technicalFloorRamps = [], technicalFloorRampConflicts = {}, technicalFloorFootprints = [], onTechnicalFloorRampChange, onTechnicalFloorRampDragChange, technicalFloorRampDraggingId = null, interactive = true, sceneOffset = [0, 0, 0] }) {
   const footprint = rectSize(carpetFootprintBounds(width, depth, layout));
   const floorDepth = sceneFloorDepth(layout, depth);
   const floorCenterZ = sceneFloorCenterZ(layout);
@@ -24163,6 +24240,7 @@ function Floor({ width, depth, layout, carpetColor, carpetFootprintColor, carpet
             floor={technicalFloor}
             trimType={technicalFloorTrimAllowed(technicalFloor, technicalFloorTrimType)}
             ramps={technicalFloorRamps}
+            rampConflicts={technicalFloorRampConflicts}
             footprints={technicalFloorFootprints}
             carpetColor={carpetColor}
             onRampChange={onTechnicalFloorRampChange}
@@ -24338,7 +24416,7 @@ function useTechnicalRampGeometry(url) {
   }, [source]);
 }
 
-function TechnicalFloorSlab({ width, depth, layout, floor, trimType, ramps = [], footprints = [], carpetColor, onRampChange, onRampDragChange, draggingRampId = null, interactive = true, sceneOffset = [0, 0, 0] }) {
+function TechnicalFloorSlab({ width, depth, layout, floor, trimType, ramps = [], rampConflicts = {}, footprints = [], carpetColor, onRampChange, onRampDragChange, draggingRampId = null, interactive = true, sceneOffset = [0, 0, 0] }) {
   const height = Math.max(0.04, Number(floor?.height || 0.04));
   const sloped = trimType === 'sloped';
   const bounds = useMemo(() => technicalFloorSlabBounds(width, depth, layout, trimType), [width, depth, layout, trimType]);
@@ -24367,6 +24445,9 @@ function TechnicalFloorSlab({ width, depth, layout, floor, trimType, ramps = [],
         <meshStandardMaterial attach="material-1" color="#f4f5f7" roughness={0.62} allowOverride={false} />
       </mesh>
       <TechnicalFloorTrims bounds={bounds} ramps={activeRamps} rampSize={rampSize} height={height} sloped={sloped} />
+      {interactive && activeRamps.map((ramp) => (
+        <TechnicalFloorRampClearZone key={`clear-${ramp.id}`} rect={technicalRampClearZoneRect(ramp, bounds, rampSize)} blocked={Boolean(rampConflicts[ramp.id]?.length)} />
+      ))}
       {footprints.map((footprint) => (
         <TechnicalFloorFootprint
           key={footprint.id}
@@ -24393,6 +24474,47 @@ function TechnicalFloorSlab({ width, depth, layout, floor, trimType, ramps = [],
           sceneOffset={sceneOffset}
         />
       ))}
+    </group>
+  );
+}
+
+// PMR landing behind a ramp, drawn on the carpet as a translucent square with a cross:
+// a visual reminder only, it does not block item placement (turns red when an item stands in it).
+function TechnicalFloorRampClearZone({ rect, blocked = false }) {
+  const sizeX = rect.maxX - rect.minX;
+  const sizeZ = rect.maxZ - rect.minZ;
+  const geometry = useMemo(() => {
+    const stroke = 0.025;
+    const positions = [];
+    const strip = ([ax, az], [bx, bz]) => {
+      const length = Math.hypot(bx - ax, bz - az) || 1;
+      const nx = (-(bz - az) / length) * stroke / 2;
+      const nz = ((bx - ax) / length) * stroke / 2;
+      const corners = [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]];
+      [0, 1, 2, 0, 2, 3].forEach((index) => positions.push(corners[index][0], 0, corners[index][1]));
+    };
+    const inset = stroke / 2;
+    const a = [rect.minX + inset, rect.minZ + inset];
+    const b = [rect.maxX - inset, rect.minZ + inset];
+    const c = [rect.maxX - inset, rect.maxZ - inset];
+    const d = [rect.minX + inset, rect.maxZ - inset];
+    [[a, b], [b, c], [c, d], [d, a], [a, c], [b, d]].forEach(([from, to]) => strip(from, to));
+    const result = new BufferGeometry();
+    result.setAttribute('position', new Float32BufferAttribute(positions, 3));
+    return result;
+  }, [rect.minX, rect.maxX, rect.minZ, rect.maxZ]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  if (sizeX < 0.05 || sizeZ < 0.05) return null;
+  const color = blocked ? '#dc2626' : '#2563eb';
+  return (
+    <group position={[0, 0.006, 0]} renderOrder={2}>
+      <mesh position={[(rect.minX + rect.maxX) / 2, 0, (rect.minZ + rect.maxZ) / 2]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+        <planeGeometry args={[sizeX, sizeZ]} />
+        <meshBasicMaterial color={color} transparent opacity={blocked ? 0.2 : 0.12} depthWrite={false} side={DoubleSide} allowOverride={false} />
+      </mesh>
+      <mesh geometry={geometry} position={[0, 0.001, 0]} raycast={() => null}>
+        <meshBasicMaterial color={color} transparent opacity={0.55} depthWrite={false} side={DoubleSide} allowOverride={false} />
+      </mesh>
     </group>
   );
 }
@@ -24606,8 +24728,7 @@ function TechnicalFloorRamp({ ramp, ramps, bounds, size, carpetMaterialProps, on
     }).sort((a, b) => a.distance - b.distance);
     const edge = candidates[0]?.edge;
     if (!edge) return;
-    const range = technicalRampOffsetRange(edge, bounds, size);
-    const offset = clamp(edge === 'front' ? x : z, range.min, range.max);
+    const offset = snapTechnicalRampOffset(edge, bounds, size, edge === 'front' ? x : z);
     const blocked = ramps.some((other) => other.id !== ramp.id && other.edge === edge
       && Math.abs(other.offset - offset) < (technicalRampWidth(other, size) + size.width) / 2 + technicalRampGap);
     if (blocked) return;

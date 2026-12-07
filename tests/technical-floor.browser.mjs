@@ -16,7 +16,7 @@ const scene = {
   dimensions: { width: 5, depth: 5 }, layout: 'left', items: [], client_status: 'draft',
   options: { ledRailsEnabled: false, carpetFootprintColorId: '1370' }, source_payload: {},
 };
-const exports = 'ConfiguratorApp, technicalFloorObstacleRects, technicalFloorFootprintRects, technicalRampRect, normalizeTechnicalFloorRamps, nextTechnicalFloorRamp, technicalFloorSlabBounds, technicalFloorSlabOutline, technicalRampDimensions, technicalFloorPreviewModel, legacyTechnicalFloorRamps, sceneFloorDepth';
+const exports = 'ConfiguratorApp, technicalFloorObstacleRects, technicalFloorFootprintRects, technicalRampRect, normalizeTechnicalFloorRamps, nextTechnicalFloorRamp, technicalFloorSlabBounds, technicalFloorSlabOutline, technicalRampDimensions, technicalFloorPreviewModel, legacyTechnicalFloorRamps, sceneFloorDepth, technicalRampClearZoneConflicts, technicalRampClearZoneRect';
 const harness = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -90,7 +90,16 @@ try {
     const wallObstacles = technicalFloorObstacleRects({ width: 5, depth: 5, layout: 'left', items: [] });
     const head = { id: 'head', minX: -2.5, maxX: -2.2, minZ: 2.4, maxZ: 2.6 };
     const cornered = normalizeTechnicalFloorRamps([{ id: 'a', edge: 'front', offset: -9 }], { ...context('left'), obstacles: [...wallObstacles, head] });
-    return { againstWall, uLayout, overlap, clamped, sloped, added, final: current, cornered, wallObstacles };
+    // 25 cm steps from the left corner (both ends of the edge stay reachable).
+    const stepped = normalizeTechnicalFloorRamps([{ id: 'a', edge: 'front', offset: 0.37 }], context('back'));
+    const flush = normalizeTechnicalFloorRamps([{ id: 'a', edge: 'front', offset: 99 }], context('back'));
+    // PMR landing: 1 m behind the ramp, an item standing in it is reported.
+    const { technicalRampClearZoneConflicts, technicalRampClearZoneRect, technicalFloorSlabBounds, sceneFloorDepth } = window.floorApi;
+    const ramp = { id: 'a', edge: 'front', offset: 0 };
+    const zone = technicalRampClearZoneRect(ramp, technicalFloorSlabBounds(5, sceneFloorDepth('back', 5), 'back', 'straight'), { width: 1, depth: 0.215, height: 0.04 });
+    const box = (id, x, z) => ({ id, type: 'box', label: id, x, z, rotation: 0, dimensions: { size: [0.5, 0.8, 0.5] } });
+    const conflicts = technicalRampClearZoneConflicts([ramp], { width: 5, depth: 5, layout: 'back', floor: floor4, items: [box('in', 0, 1.8), box('out', 2, -1)] });
+    return { againstWall, uLayout, overlap, clamped, sloped, added, final: current, cornered, wallObstacles, stepped, flush, zone, conflicts: Object.fromEntries(Object.entries(conflicts).map(([id, items]) => [id, items.map((item) => item.id)])) };
   });
   assert.deepEqual(rules.againstWall.map((ramp) => ramp.edge), ['front'], 'A ramp is never kept against a partition');
   assert.deepEqual(rules.uLayout.map((ramp) => ramp.edge), ['front'], 'U stands only accept front ramps');
@@ -101,6 +110,10 @@ try {
   assert.ok(rules.added.includes('left') && rules.added.includes('right'), 'Extra ramps go to the open sides once the front is full');
   assert.ok(rules.wallObstacles.some((rect) => rect.id === 'wall-left'), 'The left partition is an obstacle');
   assert.ok(rules.cornered[0].offset - 0.5 >= -2.2 - 1e-6, `Corner ramp stops at the partition head: ${rules.cornered[0].offset}`);
+  assert.equal(rules.stepped[0].offset, 0.25, `Ramp snaps to the 25 cm grid: ${rules.stepped[0].offset}`);
+  assert.equal(rules.flush[0].offset, 1.95, 'The end of the edge stays reachable');
+  assert.ok(Math.abs(rules.zone.maxZ - rules.zone.minZ - 1) < 1e-6 && Math.abs(rules.zone.maxX - rules.zone.minX - 1) < 1e-6, `PMR landing is 1 m²: ${JSON.stringify(rules.zone)}`);
+  assert.deepEqual(rules.conflicts, { a: ['in'] }, `Only the item in the PMR landing is reported: ${JSON.stringify(rules.conflicts)}`);
   const sameEdge = (edge) => rules.final.filter((ramp) => ramp.edge === edge).map((ramp) => ramp.offset).sort((a, b) => a - b);
   for (const edge of ['front', 'left', 'right']) {
     const offsets = sameEdge(edge);

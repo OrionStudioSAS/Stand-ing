@@ -318,6 +318,21 @@
   font-size: 11px;
 }
 
+.floor-qv-ramp-copy .floor-qv-ramp-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 3px;
+  color: #c2410c;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.floor-qv-ramp-warning svg {
+  flex: none;
+  margin-top: 1px;
+}
+
 .floor-qv-ramp-remove {
   display: grid;
   place-items: center;
