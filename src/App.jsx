@@ -1,5 +1,6 @@
 import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth } from './signatureArchVariants.js';
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
+import { assetSourceFormat, makeAssetSourceDownload } from './assetSourceDownload.js';
 import { isReserveDoorCoverMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverType,
   reserveDoorCoverSurfaces, reserveDoorWithCover } from './reserveDoorCover.js';
 import { projectDoorFabricUV, reservePartitionDoorEnds, whitenTradePanelEdges, whiteTradePanelMaterial } from './tradePanelFinish.js';
@@ -15671,6 +15672,33 @@ function AssetPreview({ asset }) {
   return <span className="asset-glb-preview">{assetFormat(asset)}</span>;
 }
 
+function AssetSourceDownload({ asset }) {
+  const [state, setState] = useState({ loading: false, error: '' });
+  const format = assetSourceFormat(asset);
+  if (!format) return null;
+
+  const download = async () => {
+    setState({ loading: true, error: '' });
+    try {
+      const { blob, filename } = await makeAssetSourceDownload(asset);
+      downloadBlob(blob, filename);
+      setState({ loading: false, error: '' });
+    } catch (error) {
+      setState({ loading: false, error: error.message || 'Impossible de télécharger le modèle 3D.' });
+    }
+  };
+
+  return (
+    <div className="asset-source-download">
+      <button type="button" className="asset-duplicate" disabled={state.loading} onClick={download}>
+        <Download size={15} aria-hidden="true" />
+        {state.loading ? 'Préparation du fichier…' : `Télécharger le modèle 3D (${format === 'glb' ? 'GLB' : 'ZIP'})`}
+      </button>
+      {state.error && <p role="alert">{state.error}</p>}
+    </div>
+  );
+}
+
 function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose, onSave, onDelete, onDuplicate }) {
   const [draft, setDraft] = useState(asset);
   const [colorUploading, setColorUploading] = useState(false);
@@ -16210,6 +16238,8 @@ function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose,
         <div className="asset-drawer-general" style={{ display: isSimpleAsset && activeTab !== 'general' ? 'none' : undefined }}>
 
         <AssetPreview asset={draft} />
+
+        {isSimpleAsset && <AssetSourceDownload key={asset.type} asset={asset} />}
 
         <div className="asset-drawer-upload-grid">
         <label className="asset-thumbnail-edit">
