@@ -21457,7 +21457,7 @@ function wallCoverSurfaceOptions(layout, width, depth, items = [], options = {})
   const mappedReserveSurfaces = surfacesToRender.map((reserveSurface) => {
     const index = displayableReserveSurfaces.indexOf(reserveSurface);
     const fabricOnly = index < 0;
-    const outsideSide = protectedObjectWallSideContains(reserveSurface, reserveSurface.centerAxis, 1) ? -1 : 1;
+    const outsideSide = protectedObjectOutsideSide(reserveSurface) ?? 1;
     const reserveFaceOffset = (reserveSurface.thickness || wallThickness) / 2 + reserveFaceClearance;
     const rawLength = Math.max(fabricOnly ? 0.01 : 0.5, Number(reserveSurface.length || 1));
     const displayWidth = normalizeWallCoverDeductionLength(rawLength);
@@ -22947,15 +22947,6 @@ function mergeObjectWallSurfaces(groupId, surfaces = []) {
       };
     });
   });
-}
-
-function protectedObjectWallSideContains(surface = {}, axis = 0, side = 1) {
-  const bounds = surface.protectedBounds;
-  if (!bounds) return false;
-  const probeOffset = 0.08;
-  const x = surface.orientation === 'x' ? axis : Number(surface.normalAxis || 0) + side * probeOffset;
-  const z = surface.orientation === 'x' ? Number(surface.normalAxis || 0) + side * probeOffset : axis;
-  return pointInsideBounds(x, z, bounds, 0.025);
 }
 
 function isProtectedBoundarySurface(surface = {}, bounds = {}, threshold = 0.14) {
@@ -25173,6 +25164,7 @@ function wallFabricRenderSurfaces(layout, width, depth, items = [], covers = {})
   const baseSurfaces = wallCoverSurfaceOptions(layout, width, depth, items, { allReserveFabricFaces: true });
   const activeCoverSurfaces = wallCoverSurfaceOptions(layout, width, depth, items, { splitForCovers: true })
     .filter((surface) => wallCoverEnabledForSurface(covers, surface));
+  const interiors = reserveInteriorWallIntervals(items, width, depth);
 
   return baseSurfaces.flatMap((surface) => {
     if (surface.kind === 'reserve') {
@@ -25184,15 +25176,31 @@ function wallFabricRenderSurfaces(layout, width, depth, items = [], covers = {})
       .map(wallSurfaceAxisInterval)
       .filter(Boolean);
 
-    if (!coverIntervals.length) return [surface];
+    const excluded = [...coverIntervals, ...(interiors[surface.wall] || [])];
+    if (!excluded.length) return [surface];
 
     const surfaceRange = wallSurfaceAxisInterval(surface);
     if (!surfaceRange) return [surface];
 
-    return freeWallIntervals(surfaceRange, coverIntervals)
+    return freeWallIntervals(surfaceRange, excluded)
       .filter((interval) => interval.max - interval.min > 0.01)
       .map((interval, index) => wallSurfaceSegmentFromInterval(surface, interval, width, depth, index));
   });
+}
+
+function reserveInteriorWallIntervals(items, width, depth) {
+  const intervals = { back: [], left: [], right: [] };
+  for (const item of items) {
+    if (!isReserveSceneItem(item)) continue;
+    const children = (item.children || []).filter(child => isReserveDoorChild(child) || /cloison|partition/.test(normalizedItemText(child)));
+    if (!children.length) continue;
+    const { minX, maxX, minZ, maxZ } = reserveWallCoverBounds({ ...item, children });
+    const tolerance = .015;
+    if (minZ <= -depth / 2 + wallThickness + tolerance) intervals.back.push({ min: minX, max: maxX });
+    if (minX <= -width / 2 + wallThickness + tolerance) intervals.left.push({ min: minZ, max: maxZ });
+    if (maxX >= width / 2 - wallThickness - tolerance) intervals.right.push({ min: minZ, max: maxZ });
+  }
+  return intervals;
 }
 
 function wallSurfaceAxisInterval(surface = {}) {
@@ -25255,7 +25263,8 @@ function WallFabricSurface({ surface, color }) {
   return (
     <group position={position} rotation={[0, surface.rotation, 0]}>
       <mesh receiveShadow renderOrder={1} raycast={() => null}>
-        <boxGeometry args={[surface.width, fabricHeight, 0.001]} />
+        {surface.kind === 'reserve' ? <planeGeometry args={[surface.width, fabricHeight]} />
+          : <boxGeometry args={[surface.width, fabricHeight, 0.001]} />}
         <meshStandardMaterial {...wallFabricMaterialProps(color, texture)} />
       </mesh>
     </group>
@@ -25798,8 +25807,11 @@ function ObjModel({ item, selected, hovered, dragging }) {
       }
     });
 
-    return centerModel(clone, item);
+    const centered = centerModel(clone, item);
+    if (item.options?.reservePartition) finishReservePartitionModel(centered, item, reserveDoorTexture);
+    return centered;
   }, [obj, item, reserveDoorTexture, mainImageTexture, selected, hovered, dragging]);
+  useEffect(() => () => model?.userData.tradePanelResources?.forEach(resource => resource.dispose()), [model]);
 
   return model ? <primitive object={model} dispose={null} /> : <MissingModelFallback item={item} selected={selected} hovered={hovered} dragging={dragging} />;
 }
@@ -25822,12 +25834,11 @@ function prepareLoadedModel(source, item = null, textureOptions = {}) {
   if (item?.type === reserveDoorCoverType && textureOptions.reserveDoorTexture) {
     centered.userData.tradePanelResources = projectDoorFabricUV(centered, textureOptions.reserveDoorTexture);
   }
-  if (item?.options?.reservePartition || (item && isEquippedPartitionHeadItem(item))) {
-    const cottonEnds = item.options?.reserveCottonEnds || [];
-    const cotton = cottonEnds.length ? reserveDoorFabricMaterial({ name: 'Reserve door-side cotton', side: DoubleSide }, item, textureOptions.reserveDoorTexture) : null;
+  if (item?.options?.reservePartition) {
+    finishReservePartitionModel(centered, item, textureOptions.reserveDoorTexture);
+  } else if (item && isEquippedPartitionHeadItem(item)) {
     centered.userData.tradePanelResources = whitenTradePanelEdges(centered,
-      material => /^(?:wallpaint_simple_reflective_5|laminate_d02_120cm_?\d*)$/i.test(material?.name || ''), cottonEnds, cotton, item.options?.reservePartition);
-    if (cotton) centered.userData.tradePanelResources.push(cotton);
+      material => /^(?:wallpaint_simple_reflective_5|laminate_d02_120cm_?\d*)$/i.test(material?.name || ''));
   }
   if (textureOptions.reserveDoorCoverTexture) {
     centered.userData.reserveDoorCoverResources = projectReserveDoorCoverTexture(centered, textureOptions.reserveDoorCoverTexture,
@@ -25836,6 +25847,15 @@ function prepareLoadedModel(source, item = null, textureOptions = {}) {
   // Added after centring so the halo never changes the model's size or anchor.
   addPartitionHeadGlow(centered, item);
   return centered;
+}
+
+function finishReservePartitionModel(model, item, texture) {
+  const ends = item.options.reserveCottonEnds || [];
+  const cotton = ends.length ? reserveDoorFabricMaterial({ name: 'Reserve door-side cotton', side: DoubleSide }, item, texture) : null;
+  // Reserve partitions are plain panels even if their imported OBJ/GLB uses other material names.
+  const resources = whitenTradePanelEdges(model, material => Boolean(material), ends, cotton, true);
+  if (cotton) resources.push(cotton);
+  model.userData.tradePanelResources = resources;
 }
 
 function modelRenderOrderForItem(item = null) {

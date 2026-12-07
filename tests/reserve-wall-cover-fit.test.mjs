@@ -10,6 +10,7 @@ export function reserveCoverRuntime() {
  const api=vm.createContext({ reserveDoorCoverSurfaces,wallThickness:.06,fixedWallHeight:2.5,wallCoverSurfaceOffset:.008,reserveFaceClearance:.0015,minWallCoverDisplayWidth:.7,
   Layers:null,effectivePlacementRule:asset=>asset.dimensions.placementRule,isCeilingMountedItem:()=>false,itemPlacementBoundsOverride:()=>null,itemDefaultSize:item=>item.dimensions.size,
   isWallItem:()=>false,isReserveSceneItem:()=>true,objectWallSurfaces:()=>[],wallCoverPartitionHeadBlocker:()=>null,
+  wallCoverRealDisplayWidth:surface=>surface.width,
   availableWalls:layout=>['back',...(layout==='u'?['left','right']:layout==='right'?['right']:layout==='left'?['left']:[])].map(id=>({id})),
   roundM2:value=>Math.round(value*100)/100,clamp:(value,min,max)=>Math.min(max,Math.max(min,value)),
  });
@@ -29,8 +30,7 @@ test('short reserve walls receive outside cotton without adding a printable cove
     { id: 'reserve-front', orientation: 'x', length: 2, thickness: .06, centerAxis: 0, normalAxis: .5 },
     { id: 'reserve-side', orientation: 'z', length: 1, thickness: .06, centerAxis: 0, normalAxis: .5 },
   ];
-  api.protectedObjectWallSideContains = () => false;
-  api.wallCoverRealDisplayWidth = surface => surface.width;
+  api.protectedObjectOutsideSide = () => 1;
   const reserveFaces = options => Array.from(api.wallCoverSurfaceOptions('back', 6, 3, [], options))
     .filter(surface => surface.kind === 'reserve');
   const printed = reserveFaces({ splitForCovers: true });
@@ -40,6 +40,35 @@ test('short reserve walls receive outside cotton without adding a printable cove
   assert.equal(fabric[1].sourceWall, undefined, 'A front banner must not remove cotton from the short wall');
   assert.equal(fabric[0].position[2], .5315);
   assert.equal(fabric[1].position[0], .5315);
+});
+
+test('the rear and side stand walls are left bare inside a corner reserve', () => {
+  const api = reserveCoverRuntime();
+  for (const name of ['wallFabricRenderSurfaces', 'reserveInteriorWallIntervals', 'wallCoverEnabledForSurface',
+    'wallSurfaceAxisInterval', 'wallSurfaceSegmentFromInterval', 'normalizedItemText', 'isReserveDoorChild', 'protectedObjectOutsideSide']) {
+    const start = source.indexOf(`function ${name}(`);
+    vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), api);
+  }
+  const group = { id: 'reserve', isGroup: true, x: 0, z: 0, children: [
+    { label: 'Cloison', x: 1.97, z: -.91, dimensions: { size: [1.94, 2.5, .06] } },
+    { label: 'Cloison', x: 1.03, z: -1.41, rotation: 90, dimensions: { size: [1.06, 2.5, .06] } },
+  ] };
+  const bounds = api.reserveWallCoverBounds(group);
+  api.objectWallSurfaces = () => [
+    { id: 'reserve-front', orientation: 'x', length: 1.94, thickness: .06, centerAxis: 1.97, normalAxis: -.91, protectedBounds: bounds },
+    { id: 'reserve-side', orientation: 'z', length: 1.06, thickness: .06, centerAxis: -1.41, normalAxis: 1.03, protectedBounds: bounds },
+  ];
+  const fabric = api.wallFabricRenderSurfaces('right', 6, 4, [group]);
+  const back = fabric.find(surface => surface.wall === 'back');
+  const right = fabric.find(surface => surface.wall === 'right');
+  assert.ok(Math.abs(api.wallSurfaceAxisInterval(back).max - 1) < 1e-8);
+  assert.ok(Math.abs(api.wallSurfaceAxisInterval(right).min - (-.88)) < 1e-8);
+  const fronts = fabric.filter(surface => surface.kind === 'reserve');
+  assert.ok(fronts.some(surface => surface.rotation === 0 && surface.position[2] > -.91));
+  assert.ok(fronts.some(surface => surface.rotation === -Math.PI / 2 && surface.position[0] < 1.03));
+
+  const freeStanding = { ...group, x: -1, z: 1 };
+  assert.deepEqual(JSON.parse(JSON.stringify(api.reserveInteriorWallIntervals([freeStanding], 6, 4))), { back: [], left: [], right: [] });
 });
 
 test('outside-door reserves retain 6 or 12 cm wall thickness in all pack banner dimensions',()=>{
