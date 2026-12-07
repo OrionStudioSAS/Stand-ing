@@ -22367,6 +22367,10 @@ function languageFlag(language = 'fr') {
 }
 
 function itemCollisionEnabled(item) {
+  // An unconfigured variant card has no rendered object. Its fallback size
+  // must not reserve space on the floor before a model is selected.
+  if (!item?.modelUrl && !item?.children?.length
+    && (item?.dimensions?.isVariantGroup || item?.type?.startsWith('variant-group-'))) return false;
   return item?.collisionEnabled !== false && item?.dimensions?.collisionEnabled !== false;
 }
 

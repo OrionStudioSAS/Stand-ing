@@ -385,6 +385,20 @@ test('Signature arch dragging rejects a head overlap, preserves visuals, and kee
   assert.equal(items[0].options.imageUrl, 'new', 'Old scenes can still edit visuals even with an existing overlap');
 });
 
+test('TEST JULIEN L 2: a model-less variant is not a blocker, but real furniture still is', () => {
+  const context = collisionContext();
+  const arch = { id: 'arch', label: 'Arche Signature 2m + Suspension',
+    dimensions: { size: [1.1, 3.64, 2.52] }, x: 0, z: -.18 };
+  const fountain = { id: 'variant', type: 'variant-group-fontaine-a-eau-test', label: 'Fontaine à eau',
+    x: -.98, z: .58, collisionEnabled: true };
+  const table = { id: 'galet', label: 'Table Basse Galet Bois', x: 1.23, z: .98,
+    modelUrl: '/table.glb', dimensions: { size: [1, .34, .7] } };
+  const move = x => ({ ...arch, x: context.signatureArchWallX(x, arch, 6), z: context.signatureArchBackWallZ(arch, 3) });
+  assert.equal(context.collidesWithScene(move(-.25), [fountain, table], arch.id, 6, 3), false);
+  assert.equal(context.collidesWithScene(move(.25), [fountain, table], arch.id, 6, 3), true);
+  assert.equal(context.collidesWithScene(move(-.25), [{ ...fountain, modelUrl: '/fontaine.glb' }], arch.id, 6, 3), true);
+});
+
 test('Signature arch variant placement finds the nearest clear back-wall position or refuses when no space fits', () => {
   const context = collisionContext();
   const clear = context.placeSignatureArchAgainstBackWall(arch, [head], 4, 4);
