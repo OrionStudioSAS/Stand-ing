@@ -104,7 +104,7 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
           scene.traverse((node) => {
             if (node.material?.polygonOffsetFactor === -4) state.planes++;
             if (node.name === 'reserve-door-cover-overlap') state.strips++;
-            if (node.isMesh && ['Plywood_A_50cm', 'Menuiserie', 'MeshFabric_B01_18cm_3'].includes(node.material?.name)) {
+            if (node.isMesh && ['Plywood_A_50cm', 'Menuiserie', 'MeshFabric_B01_18cm_3', 'MeshFabric_B01_18cm_1', 'MeshFabric_B01_18cm'].includes(node.material?.name)) {
               state.finishes[node.material.name] = node.material.color.getHexString();
             }
             if (!node.isMesh || !['WallPaint_Simple_Reflective_1', 'MeshFabric_B01_18cm', 'Aluminum_Brushed_5cm', 'Porte_trad', 'MeshFabric_B01_18cm_1'].includes(node.material?.name)) return;
@@ -158,6 +158,8 @@ try {
   assert.notEqual(bare.finishes.Menuiserie, 'ffffff');
   assert.equal(bare.finishes.Plywood_A_50cm, bare.finishes.Menuiserie);
   assert.equal(bare.finishes.MeshFabric_B01_18cm_3, 'ffffff');
+  assert.equal(bare.finishes.MeshFabric_B01_18cm_1, 'ffffff');
+  assert.equal(bare.MeshFabric_B01_18cm_1, null, 'The inner surround has no cotton texture');
   assert.equal(bare.WallPaint_Simple_Reflective_1, null);
   assert.equal(bare.Porte_trad, null);
   const filename = 'door-art.svg';

@@ -23,6 +23,25 @@ export const reserveCoverFixtures = [
  {label:'Réserve 2m²',children:[{id:'front1',x:.35,z:0,dimensions:{size:[1,2.5,.06]}},{id:'door',x:.92,z:-.49,rotation:-90,dimensions:{size:[1,2.5,.25],depthLocked6cm:true}},{id:'front2',x:-.59,z:0,dimensions:{size:[1,2.5,.06]}}]},
 ];
 
+test('short reserve walls receive outside cotton without adding a printable cover', () => {
+  const api = reserveCoverRuntime();
+  api.objectWallSurfaces = () => [
+    { id: 'reserve-front', orientation: 'x', length: 2, thickness: .06, centerAxis: 0, normalAxis: .5 },
+    { id: 'reserve-side', orientation: 'z', length: 1, thickness: .06, centerAxis: 0, normalAxis: .5 },
+  ];
+  api.protectedObjectWallSideContains = () => false;
+  api.wallCoverRealDisplayWidth = surface => surface.width;
+  const reserveFaces = options => Array.from(api.wallCoverSurfaceOptions('back', 6, 3, [], options))
+    .filter(surface => surface.kind === 'reserve');
+  const printed = reserveFaces({ splitForCovers: true });
+  const fabric = reserveFaces({ allReserveFabricFaces: true });
+  assert.deepEqual(printed.map(surface => surface.id), ['reserve']);
+  assert.deepEqual(fabric.map(surface => surface.id), ['reserve', 'fabric-reserve-side']);
+  assert.equal(fabric[1].sourceWall, undefined, 'A front banner must not remove cotton from the short wall');
+  assert.equal(fabric[0].position[2], .5315);
+  assert.equal(fabric[1].position[0], .5315);
+});
+
 test('outside-door reserves retain 6 or 12 cm wall thickness in all pack banner dimensions',()=>{
  const api=reserveCoverRuntime();
  for(const length of [1,2,3])for(const wallCount of [1,2])for(const rotation of [0,180])for(const side of ['left','right']){

@@ -91,9 +91,8 @@ export function isReserveDoorCoverMaterial(name, side) {
   return Boolean(reserveDoorCoverMaterialRole(name, side));
 }
 
-export function isReserveDoorSurroundMaterial(name) {
-  return reserveDoorCoverMaterialRole(name, 1) === 'surround'
-    || reserveDoorCoverMaterialRole(name, -1) === 'surround';
+export function isReserveDoorSurroundMaterial(name, side) {
+  return reserveDoorCoverMaterialRole(name, side) === 'surround';
 }
 
 export function projectReserveDoorCoverTexture(model, sourceTexture, side = 1, overlap = { left: 0, right: 0 }) {

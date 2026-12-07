@@ -2,7 +2,7 @@ import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatur
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
 import { assetSourceFormat, makeAssetSourceDownload } from './assetSourceDownload.js';
 import { isReserveDoorCoverMaterial, isReserveDoorSurroundMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverType,
-  reserveDoorCoverSurfaces, reserveDoorWithCover } from './reserveDoorCover.js';
+  reserveDoorCoverSurfaces, reserveDoorOutsideSide, reserveDoorWithCover } from './reserveDoorCover.js';
 import { projectDoorFabricUV, reservePartitionDoorEnds, whitenTradePanelEdges, whiteTradePanelMaterial } from './tradePanelFinish.js';
 import { lastSceneSyncAt, sceneSyncLabel } from './sceneSyncInfo.js';
 import AssetBatElectricalPictoEditor from './AssetBatElectricalPictoEditor.jsx';
@@ -5116,7 +5116,7 @@ function SignatureArchColorCard({ title = 'Couleur', colors = [], selectedColor 
   );
 }
 
-function SignatureArchOptionCard({ standDepth = Infinity, standArea = 0, items = [], entries = [], colors = [], selectedColor = null, uploadState = {}, disabled = false, onVariantChange, onColorChange, onImage, onResetImage, onFramingChange, onVisualPending, onApply, onAlternative }) {
+function SignatureArchOptionCard({ standDepth = Infinity, standArea = 0, items = [], entries = [], colors = [], selectedColor = null, uploadState = {}, disabled = false, onVariantChange, onColorChange, onImage, onResetImage, onFramingChange, onVisualPending, onAlternative }) {
   const tr = useUiText();
   const selectedItem = items[0] || null;
   const selectedType = selectedItem?.options?.signatureArchVariantType || selectedItem?.type || '';
@@ -5124,8 +5124,6 @@ function SignatureArchOptionCard({ standDepth = Infinity, standArea = 0, items =
   const selectedVariant = signatureArchVariant(selectedEntry);
   const ledWall = isSignatureLedArch(selectedEntry);
   const ledEntry = signatureArchChoice(entries, selectedVariant.size, selectedVariant.lighting, !ledWall);
-  const { selected } = surfaceColorOptionGroups(colors, selectedColor || {}, '', 1);
-  const supplement = selectedVariant.supplement + (ledWall ? 2570 : 0) + (selected.id && !selected.included ? 285 : 0);
   const busy = disabled || Boolean(uploadState?.uploading);
 
   if (Number(standDepth) < signatureArchMinimumDepth(2)) return (
@@ -5222,10 +5220,6 @@ function SignatureArchOptionCard({ standDepth = Infinity, standArea = 0, items =
         );
       })}
       {uploadState?.error && <p className="item-options-error">{tr(uploadState.error)}</p>}
-      <footer className="signature-arch-footer">
-        <div><span>{tr("Suppléments HT")}<small>{tr(supplement ? 'Options sélectionnées' : 'Configuration standard')}</small></span><strong>{tr(supplement.toLocaleString('fr-FR'))} €</strong></div>
-        <button type="button" disabled={busy || !selectedItem} onClick={onApply}>{tr("Appliquer")}</button>
-      </footer>
     </div>
   );
 }
@@ -6216,7 +6210,6 @@ function OptionsStepPanel({
             onResetImage={onSignatureArchResetImage}
             onFramingChange={onSignatureArchFraming}
             onVisualPending={onSignatureArchVisualPending}
-            onApply={() => toggleOption('arche')}
             onAlternative={(target) => target === 'shop' ? onOpenShop?.() : toggleOption(target)}
           />
         </OptionAccordion>
@@ -21460,15 +21453,19 @@ function wallCoverSurfaceOptions(layout, width, depth, items = [], options = {})
 
   const maxReserveLength = Math.max(...reserveSurfaces.map((surface) => Number(surface.length || 0)));
   const displayableReserveSurfaces = reserveSurfaces.filter((surface) => Number(surface.length || 0) >= maxReserveLength - 0.15);
-  const mappedReserveSurfaces = displayableReserveSurfaces.map((reserveSurface, index) => {
+  const surfacesToRender = options.allReserveFabricFaces ? reserveSurfaces : displayableReserveSurfaces;
+  const mappedReserveSurfaces = surfacesToRender.map((reserveSurface) => {
+    const index = displayableReserveSurfaces.indexOf(reserveSurface);
+    const fabricOnly = index < 0;
     const outsideSide = protectedObjectWallSideContains(reserveSurface, reserveSurface.centerAxis, 1) ? -1 : 1;
     const reserveFaceOffset = (reserveSurface.thickness || wallThickness) / 2 + reserveFaceClearance;
-    const rawLength = Math.max(0.5, Number(reserveSurface.length || 1));
+    const rawLength = Math.max(fabricOnly ? 0.01 : 0.5, Number(reserveSurface.length || 1));
     const displayWidth = normalizeWallCoverDeductionLength(rawLength);
     const renderWidth = rawLength;
     return {
-      id: displayableReserveSurfaces.length === 1 ? 'reserve' : `reserve-${index + 1}`,
-      sourceWall: 'reserve',
+      id: fabricOnly ? `fabric-${reserveSurface.id}` : displayableReserveSurfaces.length === 1 ? 'reserve' : `reserve-${index + 1}`,
+      sourceWall: fabricOnly ? undefined : 'reserve',
+      fabricOnly,
       label: displayableReserveSurfaces.length === 1 ? 'Cloison réserve' : `Cloison réserve ${index + 1}`,
       kind: 'reserve',
       wall: 'reserve',
@@ -21482,7 +21479,7 @@ function wallCoverSurfaceOptions(layout, width, depth, items = [], options = {})
         : (outsideSide >= 0 ? Math.PI / 2 : -Math.PI / 2),
       visibleWidth: displayWidth,
     };
-  }).filter((surface) => Number(surface.visibleWidth || surface.width || 0) >= minWallCoverDisplayWidth);
+  }).filter((surface) => surface.fabricOnly || Number(surface.visibleWidth || surface.width || 0) >= minWallCoverDisplayWidth);
 
   return [...wallSurfaces, ...mappedReserveSurfaces, ...doorSurfaces];
 }
@@ -25173,7 +25170,7 @@ function WallFabricSurfaces({ width, depth, layout, items = [], color, reserveCo
 }
 
 function wallFabricRenderSurfaces(layout, width, depth, items = [], covers = {}) {
-  const baseSurfaces = wallCoverSurfaceOptions(layout, width, depth, items);
+  const baseSurfaces = wallCoverSurfaceOptions(layout, width, depth, items, { allReserveFabricFaces: true });
   const activeCoverSurfaces = wallCoverSurfaceOptions(layout, width, depth, items, { splitForCovers: true })
     .filter((surface) => wallCoverEnabledForSurface(covers, surface));
 
@@ -25401,7 +25398,7 @@ function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standD
       {isSignatureArchItem(item) && !visualContext?.technicalFloorActive && <SignatureArchFootprint item={item} standDepth={standDepth} />}
       {item.children?.map((child) => (
         <group key={child.id} position={[child.x || 0, groupChildRenderY(child), child.z || 0]} rotation={[0, ((child.rotation || 0) * Math.PI) / 180, 0]}>
-          <SceneItemContent item={reserveDoorWithCover(reserveChildWithFinish(child, item, isReserveSceneItem(item) ? visualContext?.reserveFinish : null), item, visualContext?.wallCovers, structure)} selected={false} hovered={hovered} dragging={dragging} visualContext={visualContext} />
+          <SceneItemContent item={reserveDoorWithCover(reserveChildWithFinish(child, item, isReserveSceneItem(item) ? visualContext?.reserveFinish : null, structure), item, visualContext?.wallCovers, structure)} selected={false} hovered={hovered} dragging={dragging} visualContext={visualContext} />
         </group>
       ))}
       {selected && <SelectionFrame bounds={groupBounds} />}
@@ -25409,7 +25406,7 @@ function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standD
   );
 }
 
-function reserveChildWithFinish(child, parent, finish = null) {
+function reserveChildWithFinish(child, parent, finish = null, structure = null) {
   const color = finish?.hex || parent.options?.reserveDoorColorHex;
   if (!color && !finish) return child;
   const text = normalizedItemText(child).replace(/[_-]+/g, ' ');
@@ -25418,6 +25415,7 @@ function reserveChildWithFinish(child, parent, finish = null) {
   return { ...child, options: { ...child.options, reserveDoorColorHex: color,
     ...(hasFrame ? { reserveFrameColorHex: parent.options?.reserveFrameColorHex || color } : {}),
     ...(finish && hasFrame ? { reserveFinish: finish, reservePartition } : {}),
+    ...(finish && child.type === reserveDoorCoverType ? { reserveOutsideSide: reserveDoorOutsideSide(child, structure) } : {}),
     ...(reservePartition ? { reserveCottonEnds: reservePartitionDoorEnds(child, itemDefaultSize(child)[0],
       (parent.children || []).filter(isReserveDoorChild)) } : {}),
   } };
@@ -25828,7 +25826,7 @@ function prepareLoadedModel(source, item = null, textureOptions = {}) {
     const cottonEnds = item.options?.reserveCottonEnds || [];
     const cotton = cottonEnds.length ? reserveDoorFabricMaterial({ name: 'Reserve door-side cotton', side: DoubleSide }, item, textureOptions.reserveDoorTexture) : null;
     centered.userData.tradePanelResources = whitenTradePanelEdges(centered,
-      material => /^(?:wallpaint_simple_reflective_5|laminate_d02_120cm_?\d*)$/i.test(material?.name || ''), cottonEnds, cotton);
+      material => /^(?:wallpaint_simple_reflective_5|laminate_d02_120cm_?\d*)$/i.test(material?.name || ''), cottonEnds, cotton, item.options?.reservePartition);
     if (cotton) centered.userData.tradePanelResources.push(cotton);
   }
   if (textureOptions.reserveDoorCoverTexture) {
@@ -26016,10 +26014,12 @@ function applyItemOptionMaterials(material, item, textureOptions = {}, meshName 
   }
   const doorColor = item?.options?.reserveDoorColorHex;
   if (item?.type === reserveDoorCoverType) {
-    if (/^(?:meshfabric_b01_18cm_3|plastic_simple_shiny_black_2)$/.test(materialName)) {
+    const outside = item.options?.reserveOutsideSide ?? 1;
+    if (/^(?:meshfabric_b01_18cm_3|plastic_simple_shiny_black_2)$/.test(materialName)
+      || isReserveDoorCoverMaterial(materialName, -outside)) {
       return whiteTradePanelMaterial(material);
     }
-    if (doorColor && isReserveDoorSurroundMaterial(materialName)) {
+    if (doorColor && isReserveDoorSurroundMaterial(materialName, outside)) {
       return reserveDoorFabricMaterial(material, item, textureOptions.reserveDoorTexture);
     }
   } else {

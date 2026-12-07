@@ -17,7 +17,7 @@ export function reservePartitionDoorEnds(partition, width, doors) {
 }
 
 // Some catalog panels share one material between their broad faces and cut edges.
-export function whitenTradePanelEdges(model, isPanelMaterial, cottonEnds = [], cottonMaterial = null) {
+export function whitenTradePanelEdges(model, isPanelMaterial, cottonEnds = [], cottonMaterial = null, whiteBase = false) {
   const resources = [];
   model.updateMatrixWorld(true);
   const a = new Vector3(), b = new Vector3(), c = new Vector3();
@@ -45,7 +45,7 @@ export function whitenTradePanelEdges(model, isPanelMaterial, cottonEnds = [], c
           c.fromBufferAttribute(position, index ? index.getX(i + 2) : i + 2).applyMatrix4(mesh.matrixWorld);
           const end = Math.sign(a.x + b.x + c.x);
           const normal = b.sub(a).cross(c.sub(a)).normalize();
-          if (Math.abs(normal.z) < .6) {
+          if (whiteBase || Math.abs(normal.z) < .6) {
             const cotton = cottonMaterial && Math.abs(normal.x) > .9 && cottonEnds.includes(end);
             next = cotton ? cottonIndex : whiteIndex;
             hasEdge = true;

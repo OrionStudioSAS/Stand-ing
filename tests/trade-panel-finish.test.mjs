@@ -65,6 +65,20 @@ test('only the partition ends that meet the door get cotton in the nine catalog 
   }
 });
 
+test('reserve partition cores are white on both sides, with cotton only on the door-side edge', () => {
+  const nativeFinish = new MeshStandardMaterial({ color: '#555555', map: new Texture() });
+  const cotton = new MeshStandardMaterial({ color: '#777777' });
+  const mesh = new Mesh(new BoxGeometry(1, 2.5, .06), nativeFinish);
+  whitenTradePanelEdges(new Group().add(mesh), material => material === nativeFinish, [1], cotton, true);
+  const counts = mesh.geometry.groups.reduce((counts, group) => {
+    counts[group.materialIndex] += group.count;
+    return counts;
+  }, [0, 0, 0]);
+  assert.deepEqual(counts, [0, 30, 6]);
+  assert.equal(mesh.material[1].color.getHexString(), 'ffffff');
+  assert.equal(mesh.material[2], cotton);
+});
+
 test('the door fabric uses a metric projection without modifying the source geometry or a printed face', () => {
   const original = new BoxGeometry(1, 2.5, .06);
   const fabric = new Texture();
