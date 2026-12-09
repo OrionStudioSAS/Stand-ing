@@ -31,7 +31,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { defaultImageFraming, framedImageRect, normalizeImageFraming } from './imageFraming.js';
+import { defaultImageFraming, framedImageRect, imageFitModes, normalizeImageFraming } from './imageFraming.js';
 import { packEditorChanges, packEditorImpact } from './packEditor.js';
 import { closestSpotWallTarget, spotTargetPatch, spotWallTargetFromRay, spotWallTargets } from './spotPlacement.js';
 import { manualOrderCategories, manualOrderRowsToPricingLines, normalizeManualOrderCategory, replaceManualOrderPricingLines } from './manualOrderLines.js';
@@ -4600,6 +4600,7 @@ function VisualUploadDropzone({ imageUrl = '', alt = '', disabled = false, uploa
 
 function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange, fit = 'contain', aspectRatio = 420 / 250 }) {
   const tr = useUiText();
+  const fitGroupId = useId();
   const canvasRef = useRef(null);
   const dragRef = useRef(null);
   const [image, setImage] = useState(null);
@@ -4610,7 +4611,7 @@ function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange
     const next = normalizeImageFraming(value);
     framingRef.current = next;
     setFraming(next);
-  }, [imageUrl, value.imageZoom, value.imageOffsetX, value.imageOffsetY]);
+  }, [imageUrl, value.imageZoom, value.imageOffsetX, value.imageOffsetY, value.imageFit]);
 
   const previewFraming = (next) => {
     const normalized = normalizeImageFraming(next);
@@ -4637,7 +4638,7 @@ function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange
     if (!image) return;
     const rect = framedImageRect(image.naturalWidth || image.width, image.naturalHeight || image.height, canvas.width, canvas.height, { ...framing, fit });
     context.drawImage(image, rect.x, rect.y, rect.width, rect.height);
-  }, [image, framing.imageZoom, framing.imageOffsetX, framing.imageOffsetY, fit, aspectRatio]);
+  }, [image, framing.imageZoom, framing.imageOffsetX, framing.imageOffsetY, framing.imageFit, fit, aspectRatio]);
 
   const moveImage = (event) => {
     if (!dragRef.current || disabled) return null;
@@ -4656,7 +4657,7 @@ function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange
       <canvas
         ref={canvasRef}
         width={420}
-        height={Math.max(80, Math.round(420 / Math.max(0.1, Number(aspectRatio) || 420 / 250)))}
+        height={Math.max(1, Math.round(420 / Math.max(0.1, Number(aspectRatio) || 420 / 250)))}
         aria-label={tr("Aperçu du cadrage, faites glisser pour déplacer l’image")}
         onPointerDown={(event) => {
           if (disabled) return;
@@ -4673,10 +4674,24 @@ function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange
         }}
         onPointerCancel={() => { dragRef.current = null; if (!disabled) onChange?.(framingRef.current); }}
       />
-      <label>
-        <span>{tr("Taille du visuel")} <strong>{tr(Math.round(framing.imageZoom * 100))} %</strong></span>
-        <input type="range" min="50" max="300" step="5" value={Math.round(framing.imageZoom * 100)} disabled={disabled} onChange={(event) => previewFraming({ ...framingRef.current, imageZoom: Number(event.target.value) / 100 })} onPointerUp={() => onChange?.(framingRef.current)} onKeyUp={() => onChange?.(framingRef.current)} onBlur={() => onChange?.(framingRef.current)} />
-      </label>
+      <div className="image-framing-adjustments">
+        <label>
+          <span>{tr("Taille du visuel")} <strong>{tr(Math.round(framing.imageZoom * 100))} %</strong></span>
+          <input type="range" min="50" max="300" step="5" value={Math.round(framing.imageZoom * 100)} disabled={disabled} onChange={(event) => previewFraming({ ...framingRef.current, imageZoom: Number(event.target.value) / 100 })} onPointerUp={() => onChange?.(framingRef.current)} onKeyUp={() => onChange?.(framingRef.current)} onBlur={() => onChange?.(framingRef.current)} />
+        </label>
+        <fieldset className="image-fit-options" disabled={disabled}>
+          <legend>{tr("Ajustement")}</legend>
+          <div>
+            {imageFitModes.map((mode) => (
+              <label key={mode} title={tr({ cover: 'Remplir en recadrant', contain: 'Afficher toute l’image', fill: 'Étirer aux dimensions du cadre' }[mode])}>
+                <input type="radio" name={fitGroupId} value={mode} checked={(framing.imageFit || fit) === mode}
+                  onChange={() => onChange?.(previewFraming({ ...framingRef.current, imageFit: mode }))} />
+                <span>{mode[0].toUpperCase() + mode.slice(1)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
       <button type="button" disabled={disabled} onClick={() => { previewFraming(defaultImageFraming); onChange?.(defaultImageFraming); }}>{tr("Réinitialiser le cadrage")}</button>
     </details>
   );
@@ -4760,7 +4775,8 @@ function PosterOptionsPanel({ item, items, width, depth, uploadState, onImageCha
         onImage={onImageChange}
       />
 
-      {item.options?.posterImageUrl && <ImageFramingControls imageUrl={item.options.posterImageUrl} value={item.options?.posterImageFraming || {}} disabled={uploadState?.uploading} onChange={onFramingChange} />}
+      {item.options?.posterImageUrl && <ImageFramingControls imageUrl={item.options.posterImageUrl} value={item.options?.posterImageFraming || {}}
+        aspectRatio={printSize.width / printSize.height} disabled={uploadState?.uploading} onChange={onFramingChange} />}
 
       {item.options?.posterImageUrl && (
         <button className="item-image-reset" type="button" onClick={onResetImage}>{t('poster_reset')}</button>
@@ -4783,6 +4799,7 @@ function LogoUploadCard({
   spec = '',
   visualPending = false,
   imageFraming = null,
+  aspectRatio,
   resetLabel = '',
   onEnabledChange,
   onImageChange,
@@ -4823,7 +4840,7 @@ function LogoUploadCard({
             label=""
             browseLabel="Importer"
           />
-          {imageUrl && onFramingChange && <ImageFramingControls imageUrl={imageUrl} value={imageFraming || {}} disabled={disabled || uploading} onChange={onFramingChange} />}
+          {imageUrl && onFramingChange && <ImageFramingControls imageUrl={imageUrl} value={imageFraming || {}} aspectRatio={aspectRatio} disabled={disabled || uploading} onChange={onFramingChange} />}
           {spec && <small className="visual-upload-spec">{tr(spec)}</small>}
           <label className="visual-pending-checkbox">
             <input
@@ -4858,6 +4875,7 @@ function WoodReceptionDeskOptionsPanel({ item, colors = [], salonLabel = '', upl
   const logoPending = Boolean(item.options?.binary3VisualPending);
   const logoEnabled = counterLogoOptionActive(item);
   const displayLogoPrice = Number(logoPrice || 0);
+  const [logoWidth, logoHeight] = woodReceptionDeskImageCoverSize(item);
   return (
     <aside className={embedded ? 'item-visual-config' : 'item-options-panel'}>
       <div className="item-options-heading">
@@ -4917,7 +4935,8 @@ function WoodReceptionDeskOptionsPanel({ item, colors = [], salonLabel = '', upl
         priceLabel={displayLogoPrice > 0 ? `+ ${displayLogoPrice.toLocaleString('fr-FR')} €` : t('counter_included_badge')}
         priceTone={displayLogoPrice > 0 ? 'billable' : 'included'}
         imageUrl={item.options?.binary3ImageUrl}
-        spec={(() => { const [w, h] = woodReceptionDeskImageCoverSize(item); return t('img_format_spec', { w: w.toLocaleString('fr-FR'), h: h.toLocaleString('fr-FR') }); })()}
+        spec={t('img_format_spec', { w: logoWidth.toLocaleString('fr-FR'), h: logoHeight.toLocaleString('fr-FR') })}
+        aspectRatio={logoWidth / logoHeight}
         visualPending={logoPending}
         imageFraming={item.options?.binary3ImageFraming}
         onFramingChange={onFramingChange}
@@ -5004,6 +5023,7 @@ function TextureSlotsOptionsPanel({ item, slots: providedSlots = null, uploadSta
               priceTone={logoGate?.priceTone || 'included'}
               imageUrl={value.imageUrl}
               imageFraming={value}
+              aspectRatio={slot.aspectRatio}
               alt={tr(textureSlotDisplayLabel(slot, item))}
               visualPending={Boolean(value.visualPending)}
               onEnabledChange={logoGate
@@ -5031,7 +5051,7 @@ function TextureSlotsOptionsPanel({ item, slots: providedSlots = null, uploadSta
                   uploading={uploadState?.uploading}
                   onImage={(file) => onImageChange?.(slot, file)}
                 />
-                {value.imageUrl && <ImageFramingControls imageUrl={value.imageUrl} value={value} disabled={uploadState?.uploading} onChange={(framing) => onFramingChange?.(slot, framing)} />}
+                {value.imageUrl && <ImageFramingControls imageUrl={value.imageUrl} value={value} aspectRatio={slot.aspectRatio} disabled={uploadState?.uploading} onChange={(framing) => onFramingChange?.(slot, framing)} />}
                 {isLightBridge && (
                   <label className="visual-pending-checkbox texture-slot-pending-checkbox">
                     <input
@@ -5262,6 +5282,7 @@ function PrestigeSignageOptionCard({ items = [], enabled = false, uploadState = 
           spec="Visuel 1500 × 1300 mm ht · RECTO VERSO"
           imageUrl={imageUrl}
           imageFraming={slot ? value : item.options?.headMainImageFraming}
+          aspectRatio={slot?.aspectRatio || 1500 / 1300}
           alt={tr(slot?.label || 'Logo enseigne haute')}
           visualPending={Boolean(value.visualPending)}
           onEnabledChange={(checked) => onVisualEnabled?.(item, slot, checked)}
@@ -5456,7 +5477,8 @@ function CounterOptionCard({ items = [], colors = [], colorCatalog = [], catalog
               label=""
               browseLabel="Importer"
             />
-            {selectedItem?.options?.binary3ImageUrl && <ImageFramingControls imageUrl={selectedItem.options.binary3ImageUrl} value={selectedItem.options.binary3ImageFraming || {}} disabled={disabled || uploadState?.uploading} onChange={(framing) => updateSelected({ binary3ImageFraming: framing })} />}
+            {selectedItem?.options?.binary3ImageUrl && <ImageFramingControls imageUrl={selectedItem.options.binary3ImageUrl} value={selectedItem.options.binary3ImageFraming || {}}
+              aspectRatio={logoSpecW / logoSpecH} disabled={disabled || uploadState?.uploading} onChange={(framing) => updateSelected({ binary3ImageFraming: framing })} />}
             <small className="visual-upload-spec">
               {t('img_format_spec', { w: logoSpecW.toLocaleString('fr-FR'), h: logoSpecH.toLocaleString('fr-FR') })}
             </small>
@@ -5682,8 +5704,18 @@ function shortFinishCode(code = '') {
   return match ? match[1] : code;
 }
 
+function isCounterWoodFinish(color = {}) {
+  const text = normalizeTextValue(`${color.name || ''} ${color.code || ''} ${color.reference || ''}`);
+  return /\b(?:bois|wood|chene|oak|h3303|h3331)\b/.test(text);
+}
+
+function configuredCounterWoodFinish(colors) {
+  const woods = colors.filter(isCounterWoodFinish);
+  return woods.find((color) => color.included || color.isFree || color.isDefault) || woods[0];
+}
+
 function counterWoodFinish(colors = []) {
-  const configured = colors.find((color) => /bois|wood|ch[êe]ne|oak/i.test(`${color.name || ''} ${color.code || ''} ${color.reference || ''}`));
+  const configured = configuredCounterWoodFinish(colors);
   return {
     id: configured?.id || '__counter-wood__',
     name: configured?.name || 'Bois',
@@ -5700,11 +5732,13 @@ function counterWoodFinish(colors = []) {
 function counterFinishOptions(colors = []) {
   const optionManaged = colors.some((color) => color.priceManagedByOption);
   if (optionManaged) {
+    const wood = configuredCounterWoodFinish(colors);
     return colors
+      .filter((color) => color === wood || !isCounterWoodFinish(color))
       .map((color) => {
         const rawPrice = Number(color.price || 0);
-        const included = Boolean(color.included || color.isFree || color.isDefault || rawPrice <= 0);
-        const isWood = /bois|wood|ch[êe]ne|oak/i.test(`${color.name || ''} ${color.code || ''} ${color.reference || ''}`);
+        const isWood = color === wood;
+        const included = isWood || Boolean(color.included || color.isFree || color.isDefault || rawPrice <= 0);
         return {
           ...color,
           mode: isWood && !color.image ? 'wood' : 'color',
@@ -5718,7 +5752,7 @@ function counterFinishOptions(colors = []) {
   const wood = counterWoodFinish(colors);
   const paidColors = colors
     .filter((color) => normalizeColorId(color.id) !== normalizeColorId(wood.id))
-    .filter((color) => !/bois|wood|ch[êe]ne|oak/i.test(`${color.name || ''} ${color.code || ''} ${color.reference || ''}`))
+    .filter((color) => !isCounterWoodFinish(color))
     .filter((color) => !isHiddenCounterFinish(color))
     .map((color) => {
       const optionManaged = Boolean(color.priceManagedByOption);
@@ -11404,7 +11438,9 @@ function WallCoverOptionCard({ surfaces = [], covers = {}, previews = {}, upload
               )}
             </div>
             {upload.error && <p className="item-options-status error" role="alert">{tr(upload.error)}</p>}
-            {preview?.url && <ImageFramingControls imageUrl={preview.url} value={preview} fit="cover" aspectRatio={surface.width / surface.height} disabled={busy} onChange={(framing) => onFramingChange?.(surface.id, framing)} />}
+            {preview?.url && <ImageFramingControls imageUrl={preview.url} value={preview} fit={surface.kind === 'reserve-door' ? 'contain' : 'cover'}
+              aspectRatio={surface.width / (surface.kind === 'reserve-door' ? surface.height : Math.max(0.1, surface.height - baseboardHeight))}
+              disabled={busy} onChange={(framing) => onFramingChange?.(surface.id, framing)} />}
             <label className="visual-pending-checkbox wall-cover-pending">
               <input
                 type="checkbox"
@@ -25942,7 +25978,7 @@ function useExternalTexture(url, options = {}) {
       disposed = true;
       currentTexture?.dispose?.();
     };
-  }, [url, options.coverSize?.[0], options.coverSize?.[1], options.flipY, options.fit, options.backgroundColor, options.imageZoom, options.imageOffsetX, options.imageOffsetY]);
+  }, [url, options.coverSize?.[0], options.coverSize?.[1], options.flipY, options.fit, options.backgroundColor, options.imageZoom, options.imageOffsetX, options.imageOffsetY, options.imageFit]);
 
   return texture;
 }

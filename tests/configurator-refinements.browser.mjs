@@ -262,7 +262,7 @@ try {
     const framing = await page.evaluate((key) => window.componentFrames[key], key);
     assert.ok(framing.imageOffsetX > 9 && framing.imageOffsetY > 9);
     await editor.getByRole('button', {name:'Réinitialiser le cadrage'}).click();
-    assert.deepEqual(await page.evaluate((key) => window.componentFrames[key], key), { imageZoom:1,imageOffsetX:0,imageOffsetY:0 });
+    assert.deepEqual(await page.evaluate((key) => window.componentFrames[key], key), { imageZoom:1,imageOffsetX:0,imageOffsetY:0,imageFit:'' });
   }
   for (const pack of ['Confort', 'Prestige', 'Équipé', 'Signature']) {
     await page.getByRole('button', { name: `Pack test ${pack}`, exact: true }).click();

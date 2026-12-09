@@ -8,7 +8,8 @@ const source = await readFile(`${root}src/App.jsx`, 'utf8');
 const names = ['Blanc craie', 'Chêne Nebraska', 'Rouge', 'Bleu nuit', 'Taupe', 'Gris', 'Rose', 'Turquoise', 'Noir', 'Orange', 'Jaune', 'Vert', 'Bordeaux', 'Sable', 'Marine', 'Carbone', 'Delft', 'Pomme', 'Violet', 'Outremer'];
 const colors = names.map((name, index) => ({ id: `finish-${index}`, name, code: `C${index}`, hex: `hsl(${index * 18},60%,50%)`,
   image: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="hsl(${index * 18},60%,50%)"/></svg>`)}` }));
-const palette = { type: 'counter-palette', label: 'Mélaminé', is_active: true, dimensions: { isColorGroup: true, packs: ['Confort', 'Signature', 'Prestige'], colorUsages: ['counter'], colorGroupPrice: 79, colorOptions: colors } };
+const palette = { type: 'counter-palette', label: 'Mélaminé', is_active: true, dimensions: { isColorGroup: true, packs: ['Confort', 'Signature', 'Prestige'], colorUsages: ['counter'], colorGroupPrice: 79,
+  colorOptions: [...colors, { ...colors[1], id: 'duplicate-wood', name: 'Bois', code: 'H3303' }] } };
 const counter = { type: 'counter-1m', label: 'Comptoir accueil bois 1m + Signa', model_url: '/__counter.obj', is_active: true, dimensions: { size: [1, 1, 0.5], packs: ['Équipé'], category: 'Mobilier' } };
 const group = { type: 'counter-variants', label: 'Comptoir accueil', is_active: true, dimensions: { isVariantGroup: true, packs: ['Équipé'], variantAssetTypes: [counter.type],
   configOptions: [{ id: 'finish', label: 'Couleurs', type: 'color', colorGroupType: palette.type, price: 0 }] } };

@@ -96,6 +96,22 @@ try {
   await page.waitForFunction(() => window.savedScene?.options.wallCovers.back?.previewName === 'banner.pdf');
   const storedBanner = await bannerThumb.getAttribute('src');
   assert.match(storedBanner, /^data:image\/jpeg/);
+  const bannerFraming = page.locator('.wall-cover-row').first().locator('.image-framing-controls');
+  await bannerFraming.locator('summary').click();
+  assert.equal(await bannerFraming.getByRole('radio', { name: 'Cover', exact: true }).isChecked(), true);
+  await bannerFraming.getByText('Contain', { exact: true }).click();
+  await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageFit === 'contain');
+  const bannerLeftPixel = (white) => page.waitForFunction(white => {
+    const canvas = window.bannerPreviewTexture?.image;
+    if (!canvas) return false;
+    const [red, green] = canvas.getContext('2d').getImageData(3, Math.floor(canvas.height / 2), 1, 1).data;
+    return white ? red > 240 && green > 240 : red < 50 && green > 80;
+  }, white);
+  await bannerLeftPixel(true);
+  await bannerFraming.getByText('Fill', { exact: true }).click();
+  await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageFit === 'fill');
+  await bannerLeftPixel(false);
+  assert.equal(await bannerFraming.locator('input:checked').count(), 1);
 
   await page.getByRole('button', { name: 'Arche', exact: true }).click();
   const arch = page.getByLabel('Importer — Visuel lumineux façade', { exact: true });
@@ -110,6 +126,14 @@ try {
   await page.evaluate(() => window.finishHD());
   await page.waitForFunction(() => window.savedScene?.items[0].options.textureSlotValues?.['signature-arch-led-5']?.imageName === 'arch.svg');
   assert.match(await archThumb.getAttribute('src'), /^data:image\/jpeg/);
+  const archFraming = page.locator('.signature-arch-visual-section').filter({ hasText: 'Visuel lumineux façade' }).locator('.image-framing-controls');
+  await archFraming.locator('summary').click();
+  assert.equal(await archFraming.getByRole('radio', { name: 'Contain', exact: true }).isChecked(), true);
+  await archFraming.getByText('Cover', { exact: true }).click();
+  await page.waitForFunction(() => window.savedScene.items[0].options.textureSlotValues['signature-arch-led-5'].imageFit === 'cover');
+  assert.equal(await page.evaluate(() => window.savedScene.options.wallCovers.back.imageFit), 'fill');
+  await archFraming.getByRole('button', { name: 'Réinitialiser le cadrage' }).click();
+  await page.waitForFunction(() => window.savedScene.items[0].options.textureSlotValues['signature-arch-led-5'].imageFit === '');
 
   await page.getByRole('button', { name: 'Cloison', exact: true }).click();
   await banner.setInputFiles({ ...bannerFile, name: 'replacement.pdf' });

@@ -1,4 +1,6 @@
-const imageFields = ['imageUrl', 'imageName', 'visualPending', 'imageZoom', 'imageOffsetX', 'imageOffsetY', 'visualEnabled'];
+import { defaultImageFraming } from './imageFraming.js';
+
+const imageFields = ['imageUrl', 'imageName', 'visualPending', 'imageZoom', 'imageOffsetX', 'imageOffsetY', 'imageFit', 'visualEnabled'];
 const mainFields = ['headMainImageUrl', 'headMainImageName', 'headMainImageFraming', 'visualPending'];
 const has = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
 const pick = (value, fields) => Object.fromEntries(fields.filter((key) => has(value, key)).map((key) => [key, value[key]]));
@@ -44,7 +46,7 @@ export function withPartitionHeadVisualMode(visuals = {}, differentVisuals = fal
   const main = left.headMainImageUrl || left.headMainImageName || left.visualPending ? left : right;
   const common = {
     headMainImageUrl: main.headMainImageUrl || '', headMainImageName: main.headMainImageName || '',
-    headMainImageFraming: main.headMainImageFraming || { imageZoom: 1, imageOffsetX: 0, imageOffsetY: 0 },
+    headMainImageFraming: main.headMainImageFraming || defaultImageFraming,
     visualPending: Boolean(main.visualPending), textureSlotValues: {},
   };
   for (const id of Object.keys({ ...left.textureSlotValues, ...right.textureSlotValues })) {
