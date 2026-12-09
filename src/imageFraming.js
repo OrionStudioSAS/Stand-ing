@@ -6,11 +6,12 @@ export function normalizeImageFraming(value = {}) {
   const zoom = Number(value.imageZoom);
   const offsetX = Number(value.imageOffsetX);
   const offsetY = Number(value.imageOffsetY);
+  const imageFit = imageFitModes.includes(value.imageFit) ? value.imageFit : '';
   return {
-    imageZoom: Number.isFinite(zoom) && zoom > 0 ? Math.min(3, Math.max(0.5, zoom)) : 1,
+    imageZoom: !imageFit && Number.isFinite(zoom) && zoom > 0 ? Math.min(3, Math.max(0.5, zoom)) : 1,
     imageOffsetX: Number.isFinite(offsetX) ? Math.min(100, Math.max(-100, offsetX)) : 0,
     imageOffsetY: Number.isFinite(offsetY) ? Math.min(100, Math.max(-100, offsetY)) : 0,
-    imageFit: imageFitModes.includes(value.imageFit) ? value.imageFit : '',
+    imageFit,
   };
 }
 

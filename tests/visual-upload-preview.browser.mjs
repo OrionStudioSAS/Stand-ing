@@ -98,9 +98,17 @@ try {
   assert.match(storedBanner, /^data:image\/jpeg/);
   const bannerFraming = page.locator('.wall-cover-row').first().locator('.image-framing-controls');
   await bannerFraming.locator('summary').click();
-  assert.equal(await bannerFraming.getByRole('radio', { name: 'Cover', exact: true }).isChecked(), true);
+  assert.equal(await bannerFraming.getByRole('radio', { name: 'Manuel', exact: true }).isChecked(), true);
+  const bannerZoom = bannerFraming.getByRole('slider');
+  await bannerZoom.press('ArrowRight');
+  await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageZoom === 1.05);
+  await bannerFraming.getByText('Cover', { exact: true }).click();
+  await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageFit === 'cover' && window.savedScene.options.wallCovers.back.imageZoom === 1);
+  assert.equal(await bannerZoom.inputValue(), '100');
+  assert.equal(await bannerZoom.isDisabled(), true);
   await bannerFraming.getByText('Contain', { exact: true }).click();
   await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageFit === 'contain');
+  assert.equal(await bannerZoom.isDisabled(), true);
   const bannerLeftPixel = (white) => page.waitForFunction(white => {
     const canvas = window.bannerPreviewTexture?.image;
     if (!canvas) return false;
@@ -110,6 +118,7 @@ try {
   await bannerLeftPixel(true);
   await bannerFraming.getByText('Fill', { exact: true }).click();
   await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageFit === 'fill');
+  assert.equal(await bannerZoom.isDisabled(), true);
   await bannerLeftPixel(false);
   assert.equal(await bannerFraming.locator('input:checked').count(), 1);
 
@@ -128,12 +137,19 @@ try {
   assert.match(await archThumb.getAttribute('src'), /^data:image\/jpeg/);
   const archFraming = page.locator('.signature-arch-visual-section').filter({ hasText: 'Visuel lumineux façade' }).locator('.image-framing-controls');
   await archFraming.locator('summary').click();
-  assert.equal(await archFraming.getByRole('radio', { name: 'Contain', exact: true }).isChecked(), true);
+  assert.equal(await archFraming.getByRole('radio', { name: 'Manuel', exact: true }).isChecked(), true);
   await archFraming.getByText('Cover', { exact: true }).click();
   await page.waitForFunction(() => window.savedScene.items[0].options.textureSlotValues['signature-arch-led-5'].imageFit === 'cover');
   assert.equal(await page.evaluate(() => window.savedScene.options.wallCovers.back.imageFit), 'fill');
+  await archFraming.getByText('Manuel', { exact: true }).click();
+  assert.equal(await archFraming.getByRole('slider').isEnabled(), true);
+  await archFraming.getByRole('slider').press('ArrowRight');
+  await page.waitForFunction(() => window.savedScene.items[0].options.textureSlotValues['signature-arch-led-5'].imageZoom === 1.05);
   await archFraming.getByRole('button', { name: 'Réinitialiser le cadrage' }).click();
-  await page.waitForFunction(() => window.savedScene.items[0].options.textureSlotValues['signature-arch-led-5'].imageFit === '');
+  await page.waitForFunction(() => {
+    const framing = window.savedScene.items[0].options.textureSlotValues['signature-arch-led-5'];
+    return framing.imageFit === '' && framing.imageZoom === 1;
+  });
 
   await page.getByRole('button', { name: 'Cloison', exact: true }).click();
   await banner.setInputFiles({ ...bannerFile, name: 'replacement.pdf' });

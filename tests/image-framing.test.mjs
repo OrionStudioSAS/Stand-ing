@@ -12,14 +12,14 @@ test('image framing starts with contain and supports zooming out and moving', ()
   assert.deepEqual(normalizeImageFraming({}), defaultImageFraming);
 });
 
-test('explicit fit modes override the surface default and still honour zoom and position', () => {
+test('explicit fit modes override the surface default and lock zoom while preserving position', () => {
   const cases = [
     ['cover', { x: -200, y: 0, width: 800, height: 400 }],
     ['contain', { x: 0, y: 100, width: 400, height: 200 }],
     ['fill', { x: 0, y: 0, width: 400, height: 400 }],
   ];
-  for (const [imageFit, expected] of cases) assert.deepEqual(framedImageRect(200, 100, 400, 400, { fit: 'contain', imageFit }), expected);
-  assert.deepEqual(framedImageRect(200, 100, 400, 400, { fit: 'cover', imageFit: 'fill', imageZoom: .5, imageOffsetX: 10 }), { x: 140, y: 100, width: 200, height: 200 });
+  for (const [imageFit, expected] of cases) assert.deepEqual(framedImageRect(200, 100, 400, 400, { fit: 'contain', imageFit, imageZoom: 2 }), expected);
+  assert.deepEqual(framedImageRect(200, 100, 400, 400, { fit: 'cover', imageFit: 'fill', imageZoom: .5, imageOffsetX: 10 }), { x: 40, y: 0, width: 400, height: 400 });
   assert.equal(normalizeImageFraming({ imageFit: 'invalid' }).imageFit, '');
 });
 

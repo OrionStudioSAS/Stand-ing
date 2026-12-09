@@ -4619,6 +4619,10 @@ function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange
     setFraming(normalized);
     return normalized;
   };
+  const selectImageFit = (imageFit) => {
+    const next = previewFraming({ ...framingRef.current, imageFit });
+    onChange?.(next);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -4677,15 +4681,19 @@ function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange
       <div className="image-framing-adjustments">
         <label>
           <span>{tr("Taille du visuel")} <strong>{tr(Math.round(framing.imageZoom * 100))} %</strong></span>
-          <input type="range" min="50" max="300" step="5" value={Math.round(framing.imageZoom * 100)} disabled={disabled} onChange={(event) => previewFraming({ ...framingRef.current, imageZoom: Number(event.target.value) / 100 })} onPointerUp={() => onChange?.(framingRef.current)} onKeyUp={() => onChange?.(framingRef.current)} onBlur={() => onChange?.(framingRef.current)} />
+          <input type="range" min="50" max="300" step="5" value={Math.round(framing.imageZoom * 100)} disabled={disabled || Boolean(framing.imageFit)} onChange={(event) => previewFraming({ ...framingRef.current, imageZoom: Number(event.target.value) / 100 })} onPointerUp={() => onChange?.(framingRef.current)} onKeyUp={() => onChange?.(framingRef.current)} onBlur={() => onChange?.(framingRef.current)} />
         </label>
         <fieldset className="image-fit-options" disabled={disabled}>
           <legend>{tr("Ajustement")}</legend>
           <div>
+            <label>
+              <input type="radio" name={fitGroupId} value="" checked={!framing.imageFit} onChange={() => selectImageFit('')} />
+              <span>{tr("Manuel")}</span>
+            </label>
             {imageFitModes.map((mode) => (
               <label key={mode} title={tr({ cover: 'Remplir en recadrant', contain: 'Afficher toute l’image', fill: 'Étirer aux dimensions du cadre' }[mode])}>
-                <input type="radio" name={fitGroupId} value={mode} checked={(framing.imageFit || fit) === mode}
-                  onChange={() => onChange?.(previewFraming({ ...framingRef.current, imageFit: mode }))} />
+                <input type="radio" name={fitGroupId} value={mode} checked={framing.imageFit === mode}
+                  onChange={() => selectImageFit(mode)} />
                 <span>{mode[0].toUpperCase() + mode.slice(1)}</span>
               </label>
             ))}
