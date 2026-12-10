@@ -10,6 +10,7 @@ import { normalizeTechnicalPlanEdits } from './technicalPlanEdits.js';
 import { groupStructuralAsset } from './groupPlacement.js';
 import { layoutTechnicalVisuals, technicalFrontPage } from './technicalVisualLayout.js';
 import { sceneFloorDepth, standWallThickness as wallThicknessMeters } from './standFloorGeometry.js';
+import { woodFinishLabel } from './finishLabels.js';
 
 const sheet = {
   width: 1800,
@@ -626,6 +627,10 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
   const electricalDimensions = [];
   const electricalOverlays = [];
   const riggingDimensions = [];
+  const supportById = new Map(items.map(item => [item.id, item]));
+  items.forEach(item => {
+    if (item.groupId && !supportById.has(item.groupId)) supportById.set(item.groupId, item);
+  });
   const annotateElectricity = (item, entry, frame, index) => {
     if (!frame) return;
     const edit = edits.items?.[item.id] || {};
@@ -646,9 +651,16 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     if (overlays.length) electricalOverlays.push({ item, edit, angle: frame.angle || 0, overlays });
   };
   const drawFloorItem = ({ item, index, entry }, arch = false) => {
+    // The countertop strip sits near the rear in 3D, but its BAT symbol uses the counter's center.
+    const support = item.autoCounterPower ? supportById.get(item.surfaceHostId) : null;
+    const supportEdit = support ? edits.items?.[support.id] : null;
+    if (supportEdit?.hidden) return;
     ctx.beginObject?.(item.id, 'item', edits.items?.[item.id], item.label || item.type);
     const dims = itemDimensions(item, entry);
-    const center = { x: toX(item.x), y: toY(item.z) };
+    const center = {
+      x: toX((support || item).x) + Number(supportEdit?.dx || 0) * technicalA3.width,
+      y: toY((support || item).z) + Number(supportEdit?.dy || 0) * technicalA3.height,
+    };
     const color = item.options?.signatureArchColorHex || item.color || entry?.color || '#cccccc';
     const label = print ? '' : `${index + 1}`;
     const picto = technicalSvgPictoDescriptor(item, entry, catalog);
@@ -1375,7 +1387,7 @@ function counterTechnicalLabel(label = '') {
 }
 
 function cleanTechnicalColorName(value = '') {
-  return String(value || '').replace(/\s*\([^)]*\)\s*$/g, '').replace(/\b[A-Z]\d{2,4}\b/g, '').replace(/\bST\d+\b/gi, '').replace(/\s+/g, ' ').trim();
+  return woodFinishLabel(String(value || '').replace(/\s*\([^)]*\)\s*$/g, '').replace(/\b[A-Z]\d{2,4}\b/g, '').replace(/\bST\d+\b/gi, '').replace(/\s+/g, ' ').trim());
 }
 
 function uniqueTechnicalLines(lines = []) {

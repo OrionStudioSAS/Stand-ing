@@ -1,6 +1,6 @@
 import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth } from './signatureArchVariants.js';
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
-import { assetSourceFormat, makeAssetSourceDownload } from './assetSourceDownload.js';
+import { assetSourceFormat, makeAssetSourceDownload, makeAssetImageDownload } from './assetSourceDownload.js';
 import { isReserveDoorCoverMaterial, isReserveDoorSurroundMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverType,
   reserveDoorCoverSurfaces, reserveDoorOutsideSide, reserveDoorWithCover } from './reserveDoorCover.js';
 import { projectDoorFabricUV, reservePartitionDoorEnds, whitenTradePanelEdges, whiteTradePanelMaterial } from './tradePanelFinish.js';
@@ -118,6 +118,7 @@ import DeploymentUpdateNotice from './DeploymentUpdateNotice.jsx';
 import { deploymentAssetErrorMessage, isDeploymentAssetError } from './deploymentAssets.js';
 import { t as tRaw, uiText } from './i18n.js';
 import { translateCatalogLabel } from './uiTranslations.js';
+import { woodFinishLabel } from './finishLabels.js';
 import TechnicalPlanEditor from './TechnicalPlanEditor.jsx';
 import { loadTechnicalPlanEdits } from './data/technicalPlanStore.js';
 import { manageSceneCollaborators, openSceneInvitation, requestSceneInvitationLink } from './data/sceneStore.js';
@@ -2692,9 +2693,8 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   // A LED rail taken from the shop joins the stand's LED composition (same rails, same
   // "Spot LED" line, spots beyond the pack billed as extra spots) instead of a separate object.
   const addRailsToLedPlan = (entry, quantity = 1) => {
-    if (!isLedRailEntry(entry) || !ledRailSourceEntries.length || isSignatureStand) return false;
-    const wanted = ledSpotsPerRail(entry);
-    const size = ledRailSizeOptions.includes(wanted) ? wanted : ledRailSizeOptions[ledRailSizeOptions.length - 1];
+    if (isSignatureStand) return false;
+    const size = composedLedRailSize(entry, ledRailSourceEntries);
     if (!size) return false;
     const current = ledRailsEnabled ? ledRailSizes : [];
     updateLedRailPlan([...current, ...Array.from({ length: Math.max(1, Number(quantity || 1)) }, () => size)]);
@@ -2741,12 +2741,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     if (readOnly) return;
     const types = new Set([typeOrTypes].flat().filter(Boolean));
     // LED rails from the composition: remove the last rail of that size from the LED plan.
-    const railEntry = [...types].map((type) => findCatalogEntry(availableCatalog, type)).find((entry) => entry && isLedRailEntry(entry));
+    const railSize = [...types].map((type) => composedLedRailSize(findCatalogEntry(availableCatalog, type), ledRailSourceEntries)).find(Boolean);
     const hasManualRail = items.some((item) => types.has(item.type) && !isAutomaticLedRailItem(item));
-    if (railEntry && !hasManualRail && ledRailsEnabled && ledRailSizes.length) {
-      const size = ledSpotsPerRail(railEntry);
-      const index = ledRailSizes.lastIndexOf(size);
-      updateLedRailPlan(ledRailSizes.filter((_, railIndex) => railIndex !== (index >= 0 ? index : ledRailSizes.length - 1)));
+    const railIndex = ledRailSizes.lastIndexOf(railSize);
+    if (!hasManualRail && ledRailsEnabled && railIndex >= 0) {
+      updateLedRailPlan(ledRailSizes.filter((_, index) => index !== railIndex));
       return;
     }
     setItems((current) => {
@@ -4598,6 +4597,15 @@ function VisualUploadDropzone({ imageUrl = '', alt = '', disabled = false, uploa
   );
 }
 
+function VisualUploadRemoveButton({ label, visualLabel, disabled, onClick }) {
+  return (
+    <button className="wall-cover-remove-preview" type="button" disabled={disabled} onClick={onClick}
+      title={label} aria-label={`${label} : ${visualLabel}`}>
+      <X size={16} aria-hidden="true" />
+    </button>
+  );
+}
+
 function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange, fit = 'contain', aspectRatio = 420 / 250 }) {
   const tr = useUiText();
   const fitGroupId = useId();
@@ -4815,10 +4823,12 @@ function LogoUploadCard({
   onResetImage,
   onFramingChange,
   showSwitch = true,
+  removeWithCross = false,
   className = '',
 }) {
   const tr = useUiText();
   const t = useT();
+  const removeLabel = tr(resetLabel || t('wood_desk_reset_image'));
   return (
     <section className={`counter-logo-card counter-logo-card-v2 ${className}`.trim()}>
       <header>
@@ -4839,15 +4849,19 @@ function LogoUploadCard({
         <>
           {priceLabel && <em className={priceTone}>{tr(priceLabel)}</em>}
 
-          <VisualUploadDropzone
-            imageUrl={imageUrl}
-            alt={tr(alt)}
-            disabled={disabled || uploading}
-            uploading={uploading}
-            onImage={onImageChange}
-            label=""
-            browseLabel="Importer"
-          />
+          <div className="visual-upload-preview">
+            <VisualUploadDropzone
+              imageUrl={imageUrl}
+              alt={tr(alt)}
+              disabled={disabled || uploading}
+              uploading={uploading}
+              onImage={onImageChange}
+              browseLabel="Importer"
+            />
+            {removeWithCross && imageUrl && onResetImage && (
+              <VisualUploadRemoveButton label={removeLabel} visualLabel={tr(title)} disabled={disabled || uploading} onClick={onResetImage} />
+            )}
+          </div>
           {imageUrl && onFramingChange && <ImageFramingControls imageUrl={imageUrl} value={imageFraming || {}} aspectRatio={aspectRatio} disabled={disabled || uploading} onChange={onFramingChange} />}
           {spec && <small className="visual-upload-spec">{tr(spec)}</small>}
           <label className="visual-pending-checkbox">
@@ -4859,9 +4873,9 @@ function LogoUploadCard({
             />
             <span>{t('visual_pending_label')}</span>
           </label>
-          {imageUrl && onResetImage && (
+          {!removeWithCross && imageUrl && onResetImage && (
             <button className="item-image-reset" type="button" disabled={disabled} onClick={onResetImage}>
-              {tr(resetLabel || t('wood_desk_reset_image'))}
+              {removeLabel}
             </button>
           )}
         </>
@@ -4952,7 +4966,7 @@ function WoodReceptionDeskOptionsPanel({ item, colors = [], salonLabel = '', upl
         onImageChange={onImageChange}
         onVisualPendingChange={onVisualPendingChange}
         onResetImage={onResetImage}
-        resetLabel={t('wood_desk_reset_image')}
+        removeWithCross
       />
 
       {uploadState?.uploading && <p className="item-options-status">{t('img_uploading')}</p>}
@@ -5457,63 +5471,25 @@ function CounterOptionCard({ items = [], colors = [], colorCatalog = [], catalog
         onSelect={selectFinish}
       />
 
-      <section className="counter-logo-card counter-logo-card-v2">
-        <header>
-          <strong>{tr("Logo")}</strong>
-          <label className="counter-logo-switch" aria-label={tr("Activer le logo")}>
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={logoEnabled}
-              onChange={(event) => updateSelected(counterLogoTogglePatch(event.target.checked))}
-            />
-            <span aria-hidden="true" />
-          </label>
-        </header>
-        {logoEnabled && (
-          <>
-            <em className={logoPrice > 0 ? 'billable' : 'included'}>
-              {tr(logoPrice > 0 ? `+ ${logoPrice.toLocaleString('fr-FR')} €` : t('counter_included_badge'))}
-            </em>
-
-            <VisualUploadDropzone
-              imageUrl={selectedItem?.options?.binary3ImageUrl}
-              alt={imageName}
-              disabled={disabled || uploadState?.uploading}
-              uploading={uploadState?.uploading}
-              onImage={uploadSelectedImage}
-              label=""
-              browseLabel="Importer"
-            />
-            {selectedItem?.options?.binary3ImageUrl && <ImageFramingControls imageUrl={selectedItem.options.binary3ImageUrl} value={selectedItem.options.binary3ImageFraming || {}}
-              aspectRatio={logoSpecW / logoSpecH} disabled={disabled || uploadState?.uploading} onChange={(framing) => updateSelected({ binary3ImageFraming: framing })} />}
-            <small className="visual-upload-spec">
-              {t('img_format_spec', { w: logoSpecW.toLocaleString('fr-FR'), h: logoSpecH.toLocaleString('fr-FR') })}
-            </small>
-
-            <label className="visual-pending-checkbox">
-              <input
-                type="checkbox"
-                disabled={disabled}
-                checked={logoPending}
-                onChange={(event) => updateSelected({ binary3Enabled: true, binary3VisualPending: event.target.checked })}
-              />
-              <span>{t('visual_pending_label')}</span>
-            </label>
-
-            {selectedItem?.options?.binary3ImageUrl && (
-              <button
-                type="button"
-                className="item-image-reset"
-                disabled={disabled}
-                onClick={() => updateSelected({ binary3ImageUrl: '', binary3ImageName: '' })}
-              >
-                {t('counter_remove')}
-              </button>
-            )}
-          </>
-        )}
-      </section>
+      <LogoUploadCard
+        enabled={logoEnabled}
+        disabled={disabled}
+        uploading={uploadState?.uploading}
+        priceLabel={logoPrice > 0 ? `+ ${logoPrice.toLocaleString('fr-FR')} €` : t('counter_included_badge')}
+        priceTone={logoPrice > 0 ? 'billable' : 'included'}
+        imageUrl={selectedItem?.options?.binary3ImageUrl}
+        alt={imageName}
+        spec={t('img_format_spec', { w: logoSpecW.toLocaleString('fr-FR'), h: logoSpecH.toLocaleString('fr-FR') })}
+        aspectRatio={logoSpecW / logoSpecH}
+        visualPending={logoPending}
+        imageFraming={selectedItem?.options?.binary3ImageFraming}
+        onFramingChange={(framing) => updateSelected({ binary3ImageFraming: framing })}
+        onEnabledChange={(checked) => updateSelected(counterLogoTogglePatch(checked))}
+        onImageChange={uploadSelectedImage}
+        onVisualPendingChange={(checked) => updateSelected({ binary3Enabled: true, binary3VisualPending: checked })}
+        onResetImage={() => updateSelected({ binary3ImageUrl: '', binary3ImageName: '', binary3ImageFraming: defaultImageFraming })}
+        removeWithCross
+      />
 
       {isIncludedSceneItem(selectedItem) && <CounterPowerControl item={selectedItem} />}
 
@@ -5704,7 +5680,7 @@ function shortFinishName(name = '') {
     .replace(/^\s*[A-Z]\d+\s+/, '')
     .replace(/\s+[A-Z]{2,3}\d+.*$/, '')
     .trim();
-  return stripped || name;
+  return woodFinishLabel(stripped || name);
 }
 
 function shortFinishCode(code = '') {
@@ -5726,7 +5702,7 @@ function counterWoodFinish(colors = []) {
   const configured = configuredCounterWoodFinish(colors);
   return {
     id: configured?.id || '__counter-wood__',
-    name: configured?.name || 'Bois',
+    name: woodFinishLabel(configured?.name || 'Bois'),
     code: configured?.code || configured?.reference || 'H3303',
     hex: configured?.hex || '#c49b63',
     image: configured?.image || '',
@@ -5749,6 +5725,7 @@ function counterFinishOptions(colors = []) {
         const included = isWood || Boolean(color.included || color.isFree || color.isDefault || rawPrice <= 0);
         return {
           ...color,
+          name: isWood ? woodFinishLabel(color.name) : color.name,
           mode: isWood && !color.image ? 'wood' : 'color',
           included,
           price: included ? 0 : rawPrice,
@@ -8477,7 +8454,7 @@ function step2OptionKeyForItem(item = {}) {
   if (isPrestigeHighSignControlItem(item, false)) return 'enseigne';
   if (isReserveSceneItem(item) || isAutomaticReserveItem(item)) return 'reserve';
   if (isWoodReceptionDeskItem(item) && isIncludedSceneItem(item)) return 'comptoir';
-  if (isLedRailEntry(item) || isAutomaticLedRailItem(item) || isAutomaticSpotItem(item)) return 'led';
+  if (isAutomaticLedRailItem(item) || isAutomaticSpotItem(item)) return 'led';
   return '';
 }
 
@@ -9420,7 +9397,7 @@ function buildValidationSectionRows({
   });
 
   // LED rails placed as separate objects (older scenes) are part of the same "Spot LED" row.
-  const manualLedItems = safeItems.filter((item) => !isAutomaticLedRailItem(item) && isLedRailEntry(findCatalogEntry(catalog, item.type) || item));
+  const manualLedItems = safeItems.filter((item) => !isAutomaticLedRailItem(item) && isLedRailModelEntry(findCatalogEntry(catalog, item.type) || item));
   const manualLedTypes = new Set(manualLedItems.map((item) => item.type));
   const manualLedLines = lines.filter((line) => manualLedTypes.has(line.type) && !line.optionForItemId && Number(line.total || 0) !== 0);
   if (ledRailsEnabled || manualLedItems.length) {
@@ -11151,7 +11128,7 @@ function PartitionHeadVisualUpload({ row, visual = {}, uploading = false, disabl
         <span>{tr(row.uploadSubtitle || t('partition_size'))}</span>
         {row.description && <p className="signature-head-note">{tr(row.description)}</p>}
       </div>
-      <div className="partition-head-upload-preview">
+      <div className="visual-upload-preview">
         <label className={hasImage ? 'partition-head-dropzone partition-head-dropzone-v2 has-image' : 'partition-head-dropzone partition-head-dropzone-v2'}>
           {hasImage ? <img src={visual.headMainImageUrl} alt={tr(row.visualLabel)} /> : <FileImage size={24} />}
           <strong>{tr(uploading ? t('partition_uploading') : '')}</strong>
@@ -11168,10 +11145,7 @@ function PartitionHeadVisualUpload({ row, visual = {}, uploading = false, disabl
           />
         </label>
         {(hasImage || visual.headMainImageName) && onReset && (
-          <button className="wall-cover-remove-preview" type="button" disabled={disabled || uploading} onClick={onReset}
-            title={t('img_upload_reset')} aria-label={`${t('img_upload_reset')} : ${tr(row.visualLabel)}`}>
-            <X size={16} aria-hidden="true" />
-          </button>
+          <VisualUploadRemoveButton label={t('img_upload_reset')} visualLabel={tr(row.visualLabel)} disabled={disabled || uploading} onClick={onReset} />
         )}
       </div>
       {hasImage && <ImageFramingControls imageUrl={visual.headMainImageUrl} value={visual.headMainImageFraming || {}} aspectRatio={row.aspectRatio} disabled={disabled || uploading} onChange={onFramingChange} />}
@@ -15724,27 +15698,34 @@ function AssetPreview({ asset }) {
 }
 
 function AssetSourceDownload({ asset }) {
-  const [state, setState] = useState({ loading: false, error: '' });
+  const [state, setState] = useState({ loading: '', error: '' });
   const format = assetSourceFormat(asset);
-  if (!format) return null;
+  const hasImage = Boolean(asset.thumbnail_url);
+  if (!format && !hasImage) return null;
 
-  const download = async () => {
-    setState({ loading: true, error: '' });
+  const download = async (kind) => {
+    setState({ loading: kind, error: '' });
     try {
-      const { blob, filename } = await makeAssetSourceDownload(asset);
+      const { blob, filename } = await (kind === 'image' ? makeAssetImageDownload(asset) : makeAssetSourceDownload(asset));
       downloadBlob(blob, filename);
-      setState({ loading: false, error: '' });
+      setState({ loading: '', error: '' });
     } catch (error) {
-      setState({ loading: false, error: error.message || 'Impossible de télécharger le modèle 3D.' });
+      setState({ loading: '', error: error.message || (kind === 'image' ? "Impossible de télécharger l’image de l’objet." : 'Impossible de télécharger le modèle 3D.') });
     }
   };
 
   return (
     <div className="asset-source-download">
-      <button type="button" className="asset-duplicate" disabled={state.loading} onClick={download}>
-        <Download size={15} aria-hidden="true" />
-        {state.loading ? 'Préparation du fichier…' : `Télécharger le modèle 3D (${format === 'glb' ? 'GLB' : 'ZIP'})`}
-      </button>
+      <div className="asset-source-download-actions">
+        {format && <button type="button" className="admin-primary-v2" disabled={Boolean(state.loading)} onClick={() => download('model')}>
+          <Download size={15} aria-hidden="true" />
+          {state.loading === 'model' ? 'Préparation du modèle…' : `Télécharger le modèle 3D (${format === 'glb' ? 'GLB' : 'ZIP'})`}
+        </button>}
+        {hasImage && <button type="button" className={format ? 'admin-outline-v2' : 'admin-primary-v2'} disabled={Boolean(state.loading)} onClick={() => download('image')}>
+          <FileImage size={15} aria-hidden="true" />
+          {state.loading === 'image' ? 'Préparation de l’image…' : 'Télécharger l’image'}
+        </button>}
+      </div>
       {state.error && <p role="alert">{state.error}</p>}
     </div>
   );
@@ -16290,7 +16271,7 @@ function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose,
 
         <AssetPreview asset={draft} />
 
-        {isSimpleAsset && <AssetSourceDownload key={asset.type} asset={asset} />}
+        {isSimpleAsset && <AssetSourceDownload key={asset.type} asset={draft} />}
 
         <div className="asset-drawer-upload-grid">
         <label className="asset-thumbnail-edit">
@@ -19599,7 +19580,7 @@ function normalizeColorGroupOptions(asset = {}) {
       return {
         id: color.id || slugForType(`${color.code || index}-${color.name || 'couleur'}`),
         code: color.code || color.id || String(index + 1),
-        name: color.name || color.code || `Couleur ${index + 1}`,
+        name: woodFinishLabel(color.name || color.code || `Couleur ${index + 1}`),
         hex: color.hex || '#b8b8b8',
         image: color.image || '',
         storagePath: color.storagePath || '',
@@ -21106,7 +21087,7 @@ function furniturePanelCategory(entry) {
   const configuredCategory = configuredMarketCategory(entry);
   if (configuredCategory) return configuredCategory;
   if (entry?.isGroup) return 'hidden';
-  if (isLedRailEntry(entry)) return 'hidden';
+  if (isLedRailModelEntry(entry)) return 'hidden';
   return 'furniture';
 }
 
@@ -21755,14 +21736,19 @@ function isLedRailEntry(item = {}) {
 }
 
 function isLedRailModelEntry(item = {}) {
-  const text = normalizedItemText(item);
-  return text.includes('rail') && text.includes('led') && /(?:^|[^0-9])[23]\s*spots?/.test(text);
+  const text = normalizedItemText(item).replace(/[-_]/g, ' ');
+  return /\brails?\b/.test(text) && /\bled\b/.test(text) && /\b[23]\s*spots?\b/.test(text);
+}
+
+function composedLedRailSize(entry, planEntries) {
+  // The wall-spot flag also applies to standalone lights; the plan stores only sizes, not models.
+  if (!isLedRailModelEntry(entry)) return null;
+  const size = ledSpotsPerRail(entry);
+  return planEntries.find((candidate) => ledSpotsPerRail(candidate) === size)?.type === entry.type ? size : null;
 }
 
 function ledRailCatalogEntries(entries = []) {
-  const rails = (entries || []).filter((entry) => isLedRailModelEntry(entry));
-  if (rails.length) return rails;
-  return (entries || []).filter((entry) => isLedRailEntry(entry));
+  return (entries || []).filter(isLedRailModelEntry);
 }
 
 function isAutomaticLedRailItem(item = {}) {
@@ -22093,8 +22079,8 @@ function ledExtraSpotsLine(items = [], catalogEntries = [], salonLabel = '', inc
 }
 
 function ledSpotsPerRail(entry = {}) {
-  const text = `${entry?.label || ''} ${entry?.type || ''}`.toLowerCase();
-  const match = text.match(/(\d+)\s*spots?/);
+  const text = normalizedItemText(entry).replace(/[-_]/g, ' ');
+  const match = text.match(/\b(\d+)\s*spots?\b/);
   const spots = Number(match?.[1]);
   return Number.isFinite(spots) && spots > 0 ? spots : 1;
 }

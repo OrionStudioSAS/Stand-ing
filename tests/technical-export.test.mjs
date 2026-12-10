@@ -17,6 +17,7 @@ import { Euler, Vector3 } from 'three';
 import { scenePackBenefits, sceneLightingOptions } from '../supabase/functions/_shared/packBenefits.js';
 import { normalizeHexColor, recoloredImageCacheKey, recolorImageUrl, sampleImageColor } from '../src/imageColorReplacement.js';
 import { sceneFloorDepth, standWallThickness } from '../src/standFloorGeometry.js';
+import { woodFinishLabel } from '../src/finishLabels.js';
 
 const source = readFileSync(new URL('../src/technicalExport.js', import.meta.url), 'utf8')
   .replace(/^import .*;$/gm, '')
@@ -39,13 +40,19 @@ function runtime() {
   }, { get(target, key) { return key in target ? target[key] : () => {}; } });
   const canvas = { getContext: () => ctx, toDataURL: () => 'data:image/png;base64,aGVhZA==' };
   const api = vm.createContext({ technicalA3, technicalFrontPage, layoutTechnicalVisuals, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, includedCounterPowerItems, electricalPictoPoint, groupStructuralAsset, isSignatureLedArch, normalizeBatElectricalPicto, normalizeBatElectricalPictos, document: { createElement: () => canvas }, console, normalizeImageFraming, scenePackBenefits, normalizeHexColor, recoloredImageCacheKey, recolorImageUrl, sampleImageColor, technicalRiggingPowerEnd, technicalSignRigging, signatureHeadTopArtworkSlotId });
-  Object.assign(api, { sceneFloorDepth, wallThicknessMeters: standWallThickness });
+  Object.assign(api, { sceneFloorDepth, wallThicknessMeters: standWallThickness, woodFinishLabel });
   vm.runInContext(source, api);
   return { api, canvas, text, images, rectangles, outlines, points, ctx };
 }
 
 const imageUrl = 'https://storage.example/scene-options/counter-preview.jpg';
 const counter = (id, options = {}) => ({ id, type: 'counter', label: 'Comptoir accueil', x: 0, z: 0, dimensions: { width: 1, depth: 0.5 }, options: { binary3Enabled: true, binary3ImageUrl: imageUrl, ...options } });
+
+test('the BAT displays the Bois label for legacy Nebraska oak selections', () => {
+  const { api } = runtime();
+  const item = counter('oak', { binary2ColorName: 'H3331 Chêne Nebraska naturel ST10' });
+  assert.ok(api.technicalItemOptionLines(item).includes('Couleur : Bois'));
+});
 
 test('the BAT receives included and selected countertop power strips without duplicates', () => {
   const { api } = runtime();

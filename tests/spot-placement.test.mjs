@@ -11,6 +11,28 @@ const width = 7, depth = 4;
 const targetsFor = (reserve, rail = railFixture, layout = 'u') => Array.from(api.spotPlacementTargetsForItem(rail, [rail, reserve], width, depth, layout));
 const ray = (x, z = 8, dx = 0, dz = -1) => ({ origin: { x, y: 2.3, z }, direction: { x: dx, y: 0, z: dz } });
 
+test('a standalone wall spot never substitutes a rail or enters the automatic rail catalog', () => {
+  const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const lighting = vm.createContext({});
+  for (const name of ['normalizedItemText', 'isLedRailEntry', 'isLedRailModelEntry', 'ledSpotsPerRail', 'ledRailCatalogEntries', 'composedLedRailSize']) {
+    const start = source.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, name);
+    vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), lighting);
+  }
+  const spot = { type: 'asset-spot-led-blanc-30w-mqsb6xow', label: 'Spot LED Blanc 30W', dimensions: { mountType: 'wall', isLedSpotOption: true } };
+  const two = { type: 'asset-rail-led-2-spots-16w' };
+  const three = { type: 'asset-rail-led-3-spots-16w', label: 'Rail LED 3 Spots' };
+  assert.ok(lighting.isLedRailEntry(spot), 'The spot still uses LED wall mounting');
+  assert.deepEqual(Array.from(lighting.ledRailCatalogEntries([spot, two, three])), [two, three]);
+  assert.equal(lighting.ledRailCatalogEntries([spot]).length, 0);
+  assert.equal(lighting.composedLedRailSize(spot, [two, three]), null);
+  assert.equal(lighting.composedLedRailSize(two, [two, three]), 2);
+  assert.equal(lighting.composedLedRailSize(three, [two, three]), 3);
+  assert.equal(lighting.composedLedRailSize(three, [two]), null);
+  assert.equal(lighting.composedLedRailSize({ ...three, type: 'other-rail' }, [three]), null);
+  assert.match(source, /if \(addRailsToLedPlan\(entry, quantity\)\) return;[\s\S]*?makeItem\(entry.type, width, depth, layout, entry\)/);
+});
+
 function assertSafe(target, axis, reserve) {
   const alongX = target.orientation === 'x';
   const x = alongX ? axis : target.normalAxis;

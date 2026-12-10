@@ -1,5 +1,6 @@
 import { isSiaePackLabel, siaeSurfaceColorRate } from '../src/siaeStandOptions.js';
 import { signatureFootprintPalette } from '../src/signatureFootprint.js';
+import { woodFinishLabel } from '../src/finishLabels.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -15,7 +16,7 @@ function loadFunction(name, context) {
 }
 
 function colorContext() {
-  const context = vm.createContext({ isSiaePackLabel, siaeSurfaceColorRate, signatureFootprintPalette,
+  const context = vm.createContext({ isSiaePackLabel, siaeSurfaceColorRate, signatureFootprintPalette, woodFinishLabel,
     colorGroupMatchesPack: (group, pack) => group.dimensions?.packs?.includes(pack),
     counterOptionalColorPrice: 79,
     siaeCounterColorSupplement: 98,
@@ -54,13 +55,15 @@ test('the wood counter finish appears once and never as an option', () => {
   const colors = [
     { id: 'legacy-wood', name: 'Bois', price: 98, priceManagedByOption: true },
     { id: 'red', name: 'Rouge', price: 98, priceManagedByOption: true },
-    { id: 'oak', name: 'Chêne Nebraska', code: 'H3303', image: '/oak.jpg', included: true, priceManagedByOption: true },
+    { id: 'oak', name: 'H3331 Che\u0302ne Nebraska naturel ST10', code: 'H3303', image: '/oak.jpg', included: true, priceManagedByOption: true },
     { id: 'duplicate', name: 'Finition exemple', reference: 'H3303', price: 98, priceManagedByOption: true },
   ];
   for (const pack of ['Signature', 'Confort', 'Prestige', 'Équipé']) {
     const finishes = context.counterFinishOptionsForPack(colors, pack, true);
     assert.deepEqual(ids(finishes).sort(), ['oak', 'red']);
     const wood = finishes.find(finish => finish.id === 'oak');
+    assert.equal(wood.name, 'Bois');
+    assert.equal(wood.code, 'H3303');
     assert.equal(wood.image, '/oak.jpg');
     assert.equal(wood.price, 0);
     assert.equal(wood.included, true);
@@ -68,6 +71,17 @@ test('the wood counter finish appears once and never as an option', () => {
   }
   const [unmarked] = context.counterFinishOptions([colors[0]]);
   assert.equal(unmarked.price, 0, 'An option-managed wood cannot also be displayed as a paid finish');
+});
+
+test('Nebraska oak keeps its original identifier, code and texture when displayed as Bois', () => {
+  const context = colorContext();
+  const oak = { code: 'H3331', name: 'Chêne Nebraska naturel', image: '/oak.jpg' };
+  const [color] = context.normalizeColorGroupOptions({ dimensions: { colorOptions: [oak] } });
+  assert.equal(color.name, 'Bois');
+  assert.equal(color.id, context.slugForType(`${oak.code}-${oak.name}`));
+  assert.equal(color.code, oak.code);
+  assert.equal(color.image, oak.image);
+  assert.equal(woodFinishLabel('Chêne fumé'), 'Chêne fumé');
 });
 
 test('Color group reordering preserves IDs, base/free flags, files and pack assignments', () => {

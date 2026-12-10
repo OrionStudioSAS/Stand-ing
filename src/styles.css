@@ -12975,18 +12975,18 @@ img.asset-thumb {
   font-weight: 850;
 }
 
-.partition-head-upload-preview {
+.visual-upload-preview {
   display: flex;
   align-items: flex-start;
   gap: 8px;
 }
 
-.partition-head-upload-preview > .partition-head-dropzone {
+.visual-upload-preview > .partition-head-dropzone {
   flex: 1;
   min-width: 0;
 }
 
-.partition-head-upload-preview > .wall-cover-remove-preview { flex: 0 0 38px; }
+.visual-upload-preview > .wall-cover-remove-preview { flex: 0 0 38px; }
 
 .partition-head-upload-block .image-framing-controls canvas {
   width: auto;
@@ -14762,6 +14762,11 @@ img.asset-thumb {
 .asset-drawer--simple .asset-drawer-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 24px; }
 .asset-drawer--simple .asset-drawer-general { display: grid; gap: 19px; }
 .asset-drawer--simple .asset-drawer-general > .asset-thumb, .asset-drawer--simple .asset-drawer-general > .asset-glb-preview, .asset-drawer--simple .asset-drawer-general > .asset-obj-preview, .asset-drawer--simple .asset-drawer-general > .asset-group-preview { width: 100%; height: 120px; min-height: 0; border-radius: 7px; background: #f2f4f7; object-fit: contain; }
+.asset-source-download-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.asset-source-download-actions button { min-height: 37px; gap: 7px; }
+.asset-source-download-actions button svg { flex: 0 0 auto; }
+.asset-source-download-actions button:disabled { opacity: .6; cursor: wait; }
+.asset-source-download > p { margin: 8px 0 0; color: #c9343f; font-size: 12px; }
 .asset-drawer--simple .asset-drawer-upload-grid, .asset-drawer--simple .asset-drawer-name-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .asset-drawer--simple .asset-thumbnail-edit { display: flex; align-items: center; gap: 10px; min-height: 82px; border-style: dashed; border-radius: 7px; padding: 12px; color: #0e2d69; background: #fff; }
 .asset-drawer--simple .asset-thumbnail-edit > svg { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 6px; padding: 8px; background: #eef3fb; }

@@ -10,7 +10,7 @@ const appId = resolve('src/__asset-download-app.jsx');
 const pageId = resolve('src/__asset-download-page.jsx');
 const modelRoot = '/source/shared-asset';
 const assets = [
-  { type: 'glb-test', label: 'GLB test', model_url: '/source/a%20model.glb?version=1', dimensions: { size: [1, 1, 1] } },
+  { type: 'glb-test', label: 'GLB test', model_url: '/source/a%20model.glb?version=1', thumbnail_url: '/source/object%20image.svg?v=2', dimensions: { size: [1, 1, 1] } },
   { type: 'obj-test-copy', label: 'OBJ test', model_url: modelRoot + '/meshes/chair.obj', dimensions: {
     size: [1, 1, 1], storageRoot: 'shared-asset', storagePath: 'shared-asset/meshes/chair.obj',
     storagePaths: ['shared-asset/meshes/chair.obj', 'shared-asset/meshes/chair.mtl', 'shared-asset/textures/blue fabric.png'],
@@ -47,16 +47,20 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const glb = Buffer.from([0x67, 0x6c, 0x54, 0x46, 0, 0, 0, 0]);
+  const image = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#102e68"/></svg>';
   const resources = {
     '/source/a%20model.glb': glb,
+    '/source/object%20image.svg': image,
     [modelRoot + '/meshes/chair.obj']: 'mtllib chair.mtl\nv 0 0 0',
     [modelRoot + '/meshes/chair.mtl']: 'map_Kd ../textures/blue fabric.png',
     [modelRoot + '/textures/blue%20fabric.png']: 'texture',
   };
   let textureUnavailable = false;
+  let imageUnavailable = false;
   await page.route('**/source/**', route => {
     const path = new URL(route.request().url()).pathname;
     const body = resources[path];
+    if (path.endsWith('.svg')) return route.fulfill(imageUnavailable ? { status: 404 } : { body, contentType: 'image/svg+xml' });
     return route.fulfill(body && !(textureUnavailable && path.endsWith('.png')) ? { body } : { status: 404 });
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__asset-download__`);
@@ -69,8 +73,27 @@ try {
   assert.equal(model.suggestedFilename(), 'a model.glb');
   assert.deepEqual(await readFile(await model.path()), glb);
 
+  const modelButton = page.getByRole('button', { name: /Télécharger.*GLB/ });
+  const imageButton = page.getByRole('button', { name: 'Télécharger l’image', exact: true });
+  const [modelBox, imageBox] = await Promise.all([modelButton.boundingBox(), imageButton.boundingBox()]);
+  assert.ok(modelBox.y === imageBox.y && imageBox.x > modelBox.x);
+  assert.equal(await modelButton.getAttribute('class'), 'admin-primary-v2');
+  assert.equal(await imageButton.getAttribute('class'), 'admin-outline-v2');
+  const preview = await download('Télécharger l’image');
+  assert.equal(preview.suggestedFilename(), 'object image.svg');
+  assert.equal(await readFile(await preview.path(), 'utf8'), image);
+  imageUnavailable = true;
+  await imageButton.click();
+  await page.getByRole('alert').filter({ hasText: /object image.svg.*HTTP 404/ }).waitFor();
+  assert.equal(await modelButton.isEnabled(), true);
+  await page.setViewportSize({ width: 360, height: 900 });
+  const mobile = await imageButton.boundingBox();
+  assert.ok(mobile.x >= 0 && mobile.x + mobile.width <= 360);
+  await page.setViewportSize({ width: 900, height: 900 });
+
   await page.getByRole('button', { name: 'Fermer', exact: true }).click();
   await page.getByRole('button', { name: 'OBJ test', exact: true }).click();
+  assert.equal(await imageButton.count(), 0, 'No image download when the object has no thumbnail');
   const obj = await download(/Télécharger.*ZIP/);
   assert.equal(obj.suggestedFilename(), 'chair.zip');
   const files = unzipSync(await readFile(await obj.path()));
@@ -87,7 +110,7 @@ try {
   await page.getByRole('button', { name: 'Groupe test', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: /Télécharger le modèle/ }).count(), 0);
   assert.deepEqual(errors, []);
-  console.log('Admin asset downloads: original GLB, complete OBJ ZIP, missing-file error, no download for groups');
+  console.log('Admin asset downloads: original GLB and image, complete OBJ ZIP, responsive buttons and missing-file handling');
 } finally {
   await browser?.close();
   await server.close();

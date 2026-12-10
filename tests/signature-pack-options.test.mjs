@@ -1,5 +1,6 @@
 import { isSiaePackLabel, siaeReserveRuleBands, siaeSurfaceColorRate } from '../src/siaeStandOptions.js';
 import { signatureFootprintPalette } from '../src/signatureFootprint.js';
+import { woodFinishLabel } from '../src/finishLabels.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -247,6 +248,7 @@ test('Signature keeps the actual Rewind carpet textures and pricing for codes 09
 
 test('Signature uses every configured carpet and wall color instead of the legacy restricted palette', () => {
   const context = packContext();
+  context.woodFinishLabel = woodFinishLabel;
   for (const name of ['normalizeColorGroupOptions', 'colorOptionsForUsage']) loadFunction(name, context);
   context.colorGroupAssets = (assets, pack, usage) => assets.filter((asset) => asset.dimensions?.packs?.includes(pack) && asset.dimensions?.colorUsages?.includes(usage));
   const assets = [

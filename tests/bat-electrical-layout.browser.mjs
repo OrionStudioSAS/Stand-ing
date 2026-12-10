@@ -46,6 +46,24 @@ try {
     const tvBody = bounds(pages[0].querySelector('[data-bat-id="tv"] [data-tv]'));
     const tvElectric = bounds(pages[0].querySelector('[data-bat-id="tv"] [data-electric]'));
     const counterElectric = bounds(pages[0].querySelector('[data-bat-id="base"] [data-electric]'));
+    const pictoCenter = (svg, id) => {
+      const picto = svg.querySelector(`[data-bat-id="${id}"]:not([data-bat-layer]) g[transform]`);
+      const center = new DOMPoint().matrixTransform(picto.getCTM());
+      return { x: center.x, y: center.y };
+    };
+    const stripCentered = (svg) => {
+      const counterCenter = pictoCenter(svg, 'base');
+      const stripCenter = pictoCenter(svg, 'included-counter-power-base');
+      return Math.hypot(counterCenter.x - stripCenter.x, counterCenter.y - stripCenter.y) < .001;
+    };
+    const initialStripCentered = stripCentered(pages[0]);
+    const movedSvg = await window.bat.createTechnicalPlanSvg({ ...input,
+      items: items.map(item => item.id === 'base' ? { ...item, rotation: 90 } : item),
+      batEdits: { items: { base: { dx: .05, dy: -.04 } } },
+    });
+    document.body.append(movedSvg);
+    const movedStripCentered = stripCentered(movedSvg);
+    movedSvg.remove();
     const archNode = pages[0].querySelector('[data-bat-id="arch"] [data-arch]');
     const detail = pages[0].querySelector('[data-bat-id="arch"] [data-detail]');
     const archPaint = (node) => {
@@ -70,11 +88,12 @@ try {
     const withoutTvBody = bounds(noElectric[0].querySelector('[data-bat-id="tv"] [data-tv]'));
     noElectric[0].remove();
     const pdf = await window.bat.createTechnicalPlanBlob(input);
-    return { unchanged: before === JSON.stringify(items), tvBody, tvElectric, counterElectric, withoutTvBody, glyphs, dimensions, requirements,
+    return { unchanged: before === JSON.stringify(items), tvBody, tvElectric, counterElectric, withoutTvBody, glyphs, dimensions, requirements, initialStripCentered, movedStripCentered,
       arch: archPaint(archNode), detail: archPaint(detail), legacyPaint, fallbackPaint, archBounds, chairBounds,
       bytes: [...new Uint8Array(await pdf.arrayBuffer())] };
   });
   assert.equal(result.unchanged, true);
+  assert.ok(result.initialStripCentered && result.movedStripCentered, 'The strip shares the counter center, even after rotation and BAT retouching');
   assert.ok(Object.keys(result.tvBody).every(key => Math.abs(result.tvBody[key] - result.withoutTvBody[key]) < .001), 'The electrical symbol must never resize or shift the TV');
   assert.ok(result.tvElectric.y + result.tvElectric.height / 2 < result.tvBody.y, 'The symbol can protrude behind the TV/wall');
   assert.ok(Math.abs(result.tvElectric.width - result.counterElectric.width) < .01, 'Same physical symbol size on small TVs and large counters');

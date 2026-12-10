@@ -12,6 +12,21 @@ function urlFileName(url) {
   try { return decodeURIComponent(name); } catch { return name; }
 }
 
+async function fetchBlob(filename, url, fetchFile) {
+  const response = await fetchFile(url.href);
+  if (!response.ok) throw new Error(`Impossible de télécharger « ${filename} » (HTTP ${response.status}).`);
+  const blob = await response.blob();
+  if (!blob.size) throw new Error(`Le fichier « ${filename} » est vide.`);
+  return blob;
+}
+
+export async function makeAssetImageDownload(asset, fetchFile = globalThis.fetch) {
+  const url = asset?.thumbnail_url && sourceUrl(asset.thumbnail_url);
+  if (!url) throw new Error("Aucune image disponible pour cet objet.");
+  const filename = urlFileName(url) || 'image-objet';
+  return { filename, blob: await fetchBlob(filename, url, fetchFile) };
+}
+
 export function assetSourceFormat(asset) {
   const metadata = asset?.dimensions || {};
   if (metadata.isGroup || metadata.isColorGroup || metadata.isVariantGroup) return '';
@@ -47,21 +62,14 @@ export async function makeAssetSourceDownload(asset, fetchFile = globalThis.fetc
   if (!format) throw new Error('Aucun fichier 3D disponible pour cet asset.');
   const modelUrl = sourceUrl(asset.model_url);
   const name = urlFileName(modelUrl);
-  async function fetchBlob(filename, url) {
-    const response = await fetchFile(url.href);
-    if (!response.ok) throw new Error(`Impossible de télécharger « ${filename} » (HTTP ${response.status}).`);
-    const blob = await response.blob();
-    if (!blob.size) throw new Error(`Le fichier « ${filename} » est vide.`);
-    return blob;
-  }
-  if (format === 'glb') return { filename: name, blob: await fetchBlob(name, modelUrl) };
+  if (format === 'glb') return { filename: name, blob: await fetchBlob(name, modelUrl, fetchFile) };
   const files = objFiles(asset, modelUrl);
   if (files.some(([path]) => path.includes('\\') || path.split('/').some(part => !part || part === '.' || part === '..'))) {
     throw new Error('Le dossier OBJ contient un chemin de fichier invalide.');
   }
   const { zipSync } = await import('fflate');
   const contents = await Promise.all(files.map(async ([path, url]) => {
-    const blob = await fetchBlob(path, url);
+    const blob = await fetchBlob(path, url, fetchFile);
     return [path, new Uint8Array(await blob.arrayBuffer())];
   }));
   const archive = zipSync(Object.fromEntries(contents), { level: 0 });
