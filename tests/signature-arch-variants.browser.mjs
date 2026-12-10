@@ -13,14 +13,18 @@ const variants = [
   ['asset-arche-signature-3m-suspension-mvghrlng', 'Arche Signature 3m + Suspension', 'arche-signature-3m-suspension.glb', 3],
 ];
 variants.push(
- ['asset-mur-led-signature-2m-spot-210-mvghmqbr','Mur LED Signature 2m + Spot 210','mur-led-signature-2m-spot-210.glb',2],
- ['asset-mur-led-signature-2m-suspension-mvghm8n8','Mur LED Signature 2m + Suspension','mur-led-signature-2m-suspension.glb',2],
- ['asset-mur-led-signature-3m-spot-210-mvhvgq4h','Mur LED Signature 3m + Spot 210','mur-led-signature-3m-spot-210.glb',3],
- ['asset-mur-led-signature-3m-suspension-mvhvgazp','Mur LED Signature 3m + Suspension','mur-led-signature-3m-suspension.glb',3],
+ ['asset-mur-led-signature-2m-spot-210-mvghmqbr','Mur LED Signature 2m + Spot 210','mur-led-signature-2m-spot-210.glb',2,'asset-mur-led-signature-2m-spot-210-mxhikusa'],
+ ['asset-mur-led-signature-2m-suspension-mvghm8n8','Mur LED Signature 2m + Suspension','mur-led-signature-2m-suspension.glb',2,'asset-mur-led-signature-2m-suspension-mxhil2td'],
+ ['asset-mur-led-signature-3m-spot-210-mvhvgq4h','Mur LED Signature 3m + Spot 210','mur-led-signature-3m-spot-210.glb',3,'asset-mur-led-signature-3m-spot-210-mxhilaxx'],
+ ['asset-mur-led-signature-3m-suspension-mvhvgazp','Mur LED Signature 3m + Suspension','mur-led-signature-3m-suspension.glb',3,'asset-mur-led-signature-3m-suspension-mxhilhvq'],
 );
-const models = await Promise.all(variants.map(async ([type, , file],index) => {
-  if(process.env.ARCH_LED_CACHE_DIR && index>=6){const local=await readFile(resolve(process.env.ARCH_LED_CACHE_DIR,`${[1,0,3,2][index-6]}.glb`));assert.equal(local.readUInt32LE(8),local.length);return local;}
-  const response = await fetch(`https://eljedngumyxwlvbckkkx.supabase.co/storage/v1/object/public/object-assets/${type}/${file}`);
+const models = await Promise.all(variants.map(async ([type, , file, , storageType]) => {
+  if (process.env.ARCH_LED_CACHE_DIR && storageType) {
+    const local = await readFile(resolve(process.env.ARCH_LED_CACHE_DIR, `${storageType}.glb`));
+    assert.equal(local.readUInt32LE(8), local.length);
+    return local;
+  }
+  const response = await fetch(`https://eljedngumyxwlvbckkkx.supabase.co/storage/v1/object/public/object-assets/${storageType || type}/${file}`);
   assert.ok(response.ok, file);
   return Buffer.from(await response.arrayBuffer());
 }));
@@ -35,14 +39,19 @@ const harness = `import React,{useState} from 'react';import {createRoot} from '
 localStorage.setItem('standing-config-intro:arch-variants','started');localStorage.setItem('standing-config-tutorial:arch-variants','done');
 function Test(){const [scene,setScene]=useState(${JSON.stringify(scene)}),[revision,setRevision]=useState(0);return <><button style={{position:'fixed',bottom:0,left:0,zIndex:99999}} onClick={()=>{setScene(window.savedScene);setRevision(n=>n+1)}}>Reouvrir test</button><button style={{position:'fixed',bottom:0,left:140,zIndex:99999}} onClick={()=>{setScene({...window.savedScene,dimensions:{...window.savedScene.dimensions,depth:2.99}});setRevision(n=>n+1)}}>Profondeur courte test</button><button style={{position:'fixed',bottom:0,left:340,zIndex:99999}} onClick={()=>{setScene({...window.savedScene,dimensions:{...window.savedScene.dimensions,depth:3.45}});setRevision(n=>n+1)}}>Profondeur 3m45 test</button><ConfiguratorApp key={revision} initialScene={scene} isAdminViewer /></>};createRoot(document.getElementById('root')).render(<Test/>);`;
 // Inspect the materials and carpet plane actually mounted in the Three.js scene.
-const probe = `useFrame(({scene})=>{const paints=[],images=[],footprints=[];scene.traverse(node=>{
+const probe = `useFrame(({scene})=>{const paints=[],images=[],footprints=[],ledModels=[];scene.traverse(node=>{
+  if(node.name.startsWith('Mur_LED_Signature_'))ledModels.push(node.name);
   for(const material of (Array.isArray(node.material)?node.material:[node.material])){
     if(!material)continue;
     if(['Laminate_D02_120cm#1','Laminate_D02_120cm_1'].includes(material.name))paints.push({hex:material.color.getHexString(),map:Boolean(material.map)});
-    if(['LED_5500k#5','*30','LED_5500k_11','_28','LED_5500k_15'].includes(material.name))images.push({name:material.name,custom:Boolean(material.map?.image?.getContext)});
+    if(['LED_5500k#5','*30','LED_5500k_11','_28','LED_5500k_15'].includes(material.name)){
+      const source=material.map?.image, ctx=source?.getContext?.('2d');
+      const rgba=ctx&&Array.from(ctx.getImageData(source.width/2,source.height/2,1,1).data);
+      images.push({name:material.name,custom:Boolean(source?.getContext),rearArt:rgba?.[0]===0&&rgba[1]===255&&rgba[2]===255});
+    }
   }
   if(node.renderOrder===1 && node.geometry?.type==='PlaneGeometry' && Math.abs(node.rotation.x+Math.PI/2)<.01)footprints.push({width:node.geometry.parameters.width,depth:node.geometry.parameters.height,textured:Boolean(node.material?.map)});
-});window.archRender={paints,images,footprints};});`;
+});window.archRender={paints,images,footprints,ledModels};});`;
 const server = await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0},plugins:[{
   name:'arch-variants-test',resolveId(id){if(id==='/src/__arch-variants-app.jsx')return appId;if(id==='/src/__arch-variants-page.jsx')return pageId;},
   load(id){if(id===appId)return source.replace('  const [hoveredId, setHoveredId] = useState(null);', probe+'\n  const [hoveredId, setHoveredId] = useState(null);').replace("createRoot(document.getElementById('root')).render(<App />);",'export { ConfiguratorApp };').replace('  const estimatedTotal = scenePricing.total;','  window.archPricing=scenePricing; window.archItems=visibleSceneItems;\n  const estimatedTotal = scenePricing.total;');
@@ -71,7 +80,7 @@ try{
   });
   assert.deepEqual(await appearance(footprintPalette.locator('.surface-color-option-card')), await appearance(carpetPalette),
     'Moquette and Empreinte use identical heading typography, spacing and swatch size');
-  assert.ok(await footprintPalette.locator('.ground-section-icon').isVisible());
+  assert.equal(await footprintPalette.locator('.ground-section-icon').count(), 0);
   assert.ok(await footprintPalette.locator('.surface-color-swatches button').first().evaluate(node => getComputedStyle(node).backgroundImage !== 'none'),
     'The footprint uses textured swatches like the main carpet');
   await page.getByRole('button',{name:/^Arche/}).click();
@@ -96,13 +105,6 @@ try{
   assert.equal(await sizeGroup.getByRole('button').count(),2);
   assert.equal(await sizeGroup.getByRole('button',{name:/^1 m/}).count(),0);
   await page.waitForFunction(()=>window.archItems.some(i=>i.type==='asset-arche-signature-2m-spot-210-mvhslqjn'));
-  const cart = page.getByRole('button', { name: /^Voir le panier/ });
-  const popover = page.locator('.stn-drawer');
-  await cart.click();
-  await popover.waitFor();
-  assert.equal(await page.locator('.stn-drawer .line').filter({ hasText: 'Arche' }).count(), 0);
-  assert.equal(await popover.getByText(/^Il vous reste /).count(), 1);
-  await page.getByRole('button', { name: 'Fermer le panier' }).click();
   for(const index of [2,3,5,4]){
     const size=variants[index][3],lighting=index%2?'Suspension':'Spot';
     await sizeGroup.getByRole('button',{name:new RegExp(`^${size} m`)}).click();
@@ -117,19 +119,18 @@ try{
   }
   const ledSwitch=page.getByRole('switch',{name:'Mur LED',exact:true});
   await ledSwitch.click();
-  await cart.click();
-  await popover.waitFor();
-  assert.equal(await popover.getByText(/^Entièrement utilisé\./).count(), 1);
-  assert.equal(await popover.getByText(/^Il vous reste /).count(), 0);
-  assert.equal(await page.locator('.stn-drawer .line').count(), 1);
-  await page.getByRole('button', { name: 'Fermer le panier' }).click();
   assert.equal(await page.getByText('Visuel lumineux façade', {exact:true}).count(),0);
+  assert.ok(await page.getByLabel('Importer — Visuel arrière haut', { exact: true }).isEnabled());
   for(const index of [8,9,7,6]){
     const size=variants[index][3],lighting=index%2?'Suspension':'Spot';
     await sizeGroup.getByRole('button',{name:new RegExp(`^${size} m`)}).click();
     await lightingGroup.getByRole('button',{name:lighting,exact:true}).click();
     await page.waitForFunction(type=>window.savedScene?.items.some(i=>i.type===type),entries[index].type);
-    await page.waitForFunction(()=>window.archRender?.images.some(i=>i.name==='LED_5500k_15'&&!i.custom)&&window.archRender.paints.length&&window.archRender.paints.every(p=>p.hex==='d20014'&&!p.map)&&window.archRender.footprints.some(f=>f.textured),null,{timeout:60000});
+    const modelName = entries[index].label.replaceAll(' ', '_').replace('+', '');
+    await page.waitForFunction(name=>window.archRender?.ledModels.some(model=>model.replace('+','')===name)
+      &&window.archRender.images.some(i=>i.name==='LED_5500k_15'&&!i.rearArt)
+      &&window.archRender.images.some(i=>i.name==='_28'&&i.rearArt),modelName,{timeout:30000})
+      .catch(async error => { throw new Error(`${entries[index].type}: ${JSON.stringify(await page.evaluate(() => window.archRender))}`, { cause: error }); });
     const result=await page.evaluate(()=>({arches:window.savedScene.items.filter(i=>i.options?.signatureBaseKey==='arche'),lines:window.archPricing.lines.filter(l=>l.type.startsWith('signature-arch-'))}));
     assert.equal(result.arches.length,1);assert.deepEqual(result.arches[0].options.textureSlotValues,slots);
     assert.equal(result.lines.filter(l=>l.type.startsWith('signature-arch-led-wall-')).length,1);

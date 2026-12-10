@@ -8367,8 +8367,8 @@ function itemTextureSlots(item = {}) {
 }
 
 function signatureArchVisualMaterialMatches(materialName = '', slot = {}, item = {}) {
-  // LED models have a distinct screen material; their other LEDs are lighting.
-  if (isSignatureLedArch(item)) return slot.id === 'signature-arch-led-5' && /^led_5500k_15(?:\.\d+)?$/.test(materialName);
+  // The LED wall keeps its own screen; only the separate rear panel accepts artwork.
+  if (isSignatureLedArch(item)) return slot.id === 'signature-arch-led-30' && /^_28(?:\.\d+)?$/.test(materialName);
   if (slot.id === 'signature-arch-led-5') return /^led_5500k_11(?:\.\d+)?$/.test(materialName);
   if (slot.id === 'signature-arch-led-30') return /^(?:led_5500k(?:#|\*|_)30|\*30|_28)(?:\.\d+)?$/.test(materialName);
   return false;
