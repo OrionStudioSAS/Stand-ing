@@ -4,6 +4,7 @@ import { groupStructuralAsset } from '../src/groupPlacement.js';
 import { normalizeBatElectricalPicto, normalizeBatElectricalPictos, electricalPictoPoint } from '../src/batElectricalPicto.js';
 import { includedCounterPowerItems } from '../src/includedCounterPower.js';
 import { technicalRiggingPowerEnd, technicalSignRigging } from '../src/technicalRigging.js';
+import { layoutTechnicalDimensions, nearestRiggingAnchors, technicalEdgeDimensions } from '../src/technicalDimensionLayout.js';
 import { signatureHeadTopArtworkSlotId } from '../src/signatureHeadInformation.js';
 import { sceneHeadCountry } from '../src/equippedHeadInformation.js';
 import assert from 'node:assert/strict';
@@ -40,7 +41,8 @@ function runtime() {
   }, { get(target, key) { return key in target ? target[key] : () => {}; } });
   const canvas = { getContext: () => ctx, toDataURL: () => 'data:image/png;base64,aGVhZA==' };
   const api = vm.createContext({ technicalA3, technicalFrontPage, layoutTechnicalVisuals, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, includedCounterPowerItems, electricalPictoPoint, groupStructuralAsset, isSignatureLedArch, normalizeBatElectricalPicto, normalizeBatElectricalPictos, document: { createElement: () => canvas }, console, normalizeImageFraming, scenePackBenefits, normalizeHexColor, recoloredImageCacheKey, recolorImageUrl, sampleImageColor, technicalRiggingPowerEnd, technicalSignRigging, signatureHeadTopArtworkSlotId });
-  Object.assign(api, { sceneFloorDepth, wallThicknessMeters: standWallThickness, woodFinishLabel });
+  Object.assign(api, { sceneFloorDepth, wallThicknessMeters: standWallThickness, woodFinishLabel,
+    layoutTechnicalDimensions, nearestRiggingAnchors, technicalEdgeDimensions });
   vm.runInContext(source, api);
   return { api, canvas, text, images, rectangles, outlines, points, ctx };
 }
@@ -190,12 +192,12 @@ test('the BAT draws exact rigging spans and offsets but only marks hexagonal att
   assert.equal(technicalSignRigging({ ...hex, options: { prestigeHidden: true } }), null);
   for (const [item, labels, markerCount] of [
     [hex, ['2150', '1750', '700'], 2],
-    [square1, ['2000', '1750', '1000'], 0],
-    [square2, ['2500', '750', '2000'], 0],
+    [square1, ['2500', '1250', '1000'], 0],
+    [square2, ['1500', '750', '2000', '2000'], 0],
   ]) {
     text.length = 0; markers.length = 0;
     api.drawPlan(ctx, 6, 4, 'back', [item], []);
-    assert.deepEqual(text.slice(-4, -1).map(({ value }) => value), labels);
+    assert.deepEqual(text.slice(-1 - labels.length, -1).map(({ value }) => value), labels);
     assert.equal(markers.length, markerCount);
   }
   text.length = 0; markers.length = 0;
@@ -638,11 +640,14 @@ test('BAT dimension labels round to 5cm without altering physical panel sizes', 
 });
 
 test('electrical cotations reach the two closest orthogonal stand boundaries', () => {
-  const { api, ctx, text, points } = runtime();
-  api.drawElectricalDimensions(ctx, { x: 25, y: 175, index: 1 }, { minX: 0, maxX: 300, minY: 0, maxY: 200 }, 100);
-  assert.ok(text.some(row => row.value === '250'));
-  assert.ok(points.some(([x, y]) => x === 0 && y === 175));
-  assert.ok(points.some(([x, y]) => x === 25 && y === 200));
+  const { api } = runtime();
+  const point = { x: 25, y: 175 };
+  const [horizontal, vertical] = technicalEdgeDimensions({ x: point, y: point }, { minX: 0, maxX: 300, minY: 0, maxY: 200 }, 100,
+    { format: api.dimensionMm, offset: 32 });
+  assert.deepEqual(horizontal.a, { x: 0, y: 175 });
+  assert.deepEqual(vertical.a, { x: 25, y: 200 });
+  assert.equal(horizontal.label, '250');
+  assert.equal(vertical.label, '250');
 });
 
 test('wall-mounted electrical symbols stay visible without cotations; floor cotations are plain and transparent', () => {
@@ -651,11 +656,18 @@ test('wall-mounted electrical symbols stay visible without cotations; floor cota
     for (const item of [{ label:'Spot LED', isWallItem:true,wall },{type:'screen',wall},{label:'Tête de cloison Signature',wall}]) assert.equal(api.electricalDimensionAllowed(item),false);
   }
   assert.equal(api.electricalDimensionAllowed({label:'Alimentation électrique',x:0,z:0}),true);
-  api.drawElectricalDimensions(ctx,{x:25,y:175,index:1},{minX:0,maxX:300,minY:0,maxY:200},100);
+  const render = (point) => {
+    const bounds = { minX: 0, maxX: 300, minY: 0, maxY: 200 };
+    const dimensions = technicalEdgeDimensions({ x: point, y: point }, bounds, 100,
+      { format: api.dimensionMm, offset: 32, role: 'electrical-dimension', color: 'red' });
+    layoutTechnicalDimensions(dimensions, bounds, { minX: -80, maxX: 380, minY: -80, maxY: 280 })
+      .forEach(dimension => api.drawPositionedTechnicalDimension(ctx, dimension));
+  };
+  render({ x: 25, y: 175 });
   assert.deepEqual(text.map(row=>row.value),['250','250']);
   assert.equal(rectangles.length,0,'Dimension text has no white backdrop');
   text.length=0;
-  api.drawElectricalDimensions(ctx,{x:0,y:70,index:0},{minX:0,maxX:300,minY:0,maxY:200},100);
+  render({ x: 0, y: 70 });
   assert.equal(text.length,1,'A zero-length dimension is not printed');
 });
 

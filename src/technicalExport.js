@@ -2,6 +2,7 @@ import { normalizeHexColor, recoloredImageCacheKey, recolorImageUrl, recolorPixe
 import { normalizeBatElectricalPicto, normalizeBatElectricalPictos, electricalPictoPoint } from './batElectricalPicto.js';
 import { includedCounterPowerItems } from './includedCounterPower.js';
 import { technicalRiggingPowerEnd, technicalSignRigging } from './technicalRigging.js';
+import { layoutTechnicalDimensions, nearestRiggingAnchors, technicalEdgeDimensions } from './technicalDimensionLayout.js';
 import { signatureHeadTopArtworkSlotId } from './signatureHeadInformation.js';
 import { isSignatureLedArch } from './signatureArchVariants.js';
 import { createTechnicalSvgContext, sanitizeTechnicalSvg, tintTechnicalSvgFill } from './technicalSvgContext.js';
@@ -725,10 +726,25 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
   layers.arch.forEach(record => drawFloorItem(record, true));
   layers.electrical.forEach(record => isWallItem(record.item) ? drawWallItem(record) : drawFloorItem(record));
   const planEdges = { minX: planX, maxX: planX + planW, minY: planY, maxY: planY + planH };
-  electricalDimensions.forEach(point => drawElectricalDimensions(ctx, point, planEdges, scale));
-
   drawTechnicalConstraints(ctx, constraints, scale, toX, toY);
-  riggingDimensions.forEach(rigging => drawTechnicalRigging(ctx, rigging, planEdges, scale, pictoImages.get(batSignPowerImage)));
+  const dimensions = [
+    ...electricalDimensions.flatMap(point => technicalEdgeDimensions({ x: point, y: point }, planEdges, scale, {
+      role: 'electrical-dimension', color: technicalColors.red, format: dimensionMm, offset: 18 + (point.index % 5) * 14,
+    })),
+    ...riggingDimensions.flatMap(rigging => drawTechnicalRigging(ctx, rigging, planEdges, scale, pictoImages.get(batSignPowerImage))),
+  ];
+  const dimensionArea = print
+    ? { minX: sheet.left + 18, maxX: technicalFrontPage.legend.x - 8, minY: 125, maxY: technicalFrontPage.gallery.y - 20 }
+    : { minX: sheet.left + 10, maxX: sheet.width - sheet.margin, minY: 115, maxY: 980 };
+  const fixedDimensions = [
+    { a: { x: planX, y: planY - 66 }, b: { x: planX + planW, y: planY - 66 }, label: dimensionMm(width), offset: 0, fontSize: 15 },
+    { a: { x: planX - 64, y: sideDimensionEndY }, b: { x: planX - 64, y: sideDimensionStartY }, label: sideDimensionLabel, offset: 0, fontSize: 15 },
+  ];
+  const frontOverflow = floor.signature && floor.footprints?.length ? Math.max(0, depth + .5 - floorDepth) * scale : 0;
+  const aisleBaseline = print ? technicalFrontPage.gallery.y - 24 : 0;
+  const aisleArea = planAisleDimensionArea(planEdges, frontOverflow, aisleBaseline, documentInfo);
+  layoutTechnicalDimensions(dimensions, planEdges, dimensionArea, fixedDimensions, [aisleArea])
+    .forEach(dimension => drawPositionedTechnicalDimension(ctx, dimension));
   const previousRole = ctx.textRole;
   if (print) ctx.textRole = 'banner-plan-reference';
   visuals.forEach((visual) => {
@@ -742,8 +758,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     drawText(ctx, visual.reference, x, y + 5, 13, '#ffffff', 'bold', 'center');
   });
   ctx.textRole = previousRole;
-  const frontOverflow = floor.signature && floor.footprints?.length ? Math.max(0, depth + .5 - floorDepth) * scale : 0;
-  drawPlanAisle(ctx, planX, planY, planW, planH, frontOverflow, documentInfo, print ? technicalFrontPage.gallery.y - 24 : 0);
+  drawPlanAisle(ctx, planX, planY, planW, planH, frontOverflow, documentInfo, aisleBaseline);
 
   electricalOverlays.forEach(({ item, edit, angle, overlays }) => {
     ctx.beginObject?.(item.id, 'item', edit, item.label || item.type, 'electrical-overlay');
@@ -757,6 +772,19 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     });
     ctx.endObject?.();
   });
+}
+
+function planAisleDimensionArea({ minX, maxX, minY, maxY }, overflow, frontBaseline, { aisleSide, aisleNumber }) {
+  const horizontal = (minX + maxX) / 2, vertical = (minY + maxY) / 2;
+  const labelSize = 64 + String(aisleNumber || '').length * 13;
+  if (aisleSide === 'left' || aisleSide === 'right') {
+    return { x: aisleSide === 'left' ? minX - 36 : maxX + 43, y: vertical, width: 26, height: labelSize };
+  }
+  if (aisleSide === 'top') return { x: horizontal, y: minY - 35, width: labelSize, height: 26 };
+  const y = Math.max(frontBaseline, maxY + overflow + 62);
+  return aisleSide === 'bottom'
+    ? { x: horizontal, y: y - 12, width: labelSize, height: 32 }
+    : { x: horizontal, y: y - 25, width: 165, height: 60 };
 }
 
 function drawPlanAisle(ctx, x, y, width, height, frontOverflow, { aisleSide, aisleNumber } = {}, frontBaseline = 0) {
@@ -789,46 +817,41 @@ function isTechnicalElectricalItem(item, entry) {
   return Boolean(item.autoCounterPower) || /electric/.test(normalizeTechnicalText(item.dimensions?.category || entry?.dimensions?.category || ''));
 }
 
-function drawTechnicalRigging(ctx, { points, spanMm, showMarkers, offset, powerEnd }, bounds, scale, powerImage) {
-  const [a, b] = [...points].sort((a, b) => Math.abs(a.x - b.x) < 1e-6 ? b.y - a.y : a.x - b.x);
-  const horizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
-  const edgeDistance = ({ x, y }) => horizontal
-    ? Math.min(Math.abs(x - bounds.minX), Math.abs(x - bounds.maxX))
-    : Math.min(Math.abs(y - bounds.minY), Math.abs(y - bounds.maxY));
-  const anchor = edgeDistance(a) <= edgeDistance(b) ? a : b;
-  drawEdgeDimensions(ctx, anchor, bounds, scale, 'rigging-offset', technicalColors.ink, mm, 30);
-
-  const angle = Math.atan2(b.y - a.y, b.x - a.x);
-  const nx = -Math.sin(angle), ny = Math.cos(angle);
-  const available = (direction) => Math.min(...points.flatMap(({ x, y }) => [
-    Math.abs(nx) < 1e-6 ? Infinity : ((nx * direction > 0 ? bounds.maxX : bounds.minX) - x) / (nx * direction),
-    Math.abs(ny) < 1e-6 ? Infinity : ((ny * direction > 0 ? bounds.maxY : bounds.minY) - y) / (ny * direction),
-  ]));
-  const positive = available(1), negative = available(-1);
-  const direction = positive >= negative ? 1 : -1;
-  const gap = direction * Math.min(offset, Math.max(18, Math.max(positive, negative) - 12));
-  const distance = Math.hypot(b.x - a.x, b.y - a.y);
-  const previousRole = ctx.textRole;
-  ctx.textRole = 'rigging-span';
-  ctx.save();
-  ctx.translate(a.x, a.y);
-  ctx.rotate(angle);
-  ctx.strokeStyle = technicalColors.ink;
-  ctx.lineWidth = 1;
-  line(ctx, 0, 0, 0, gap);
-  line(ctx, distance, 0, distance, gap);
-  drawDimension(ctx, 0, gap, distance, gap, String(spanMm), 'horizontal', technicalColors.ink, 14);
-  ctx.restore();
-  ctx.textRole = previousRole;
-
+function drawTechnicalRigging(ctx, { points, spanMm, spanPairs, showMarkers, offset, powerEnd }, bounds, scale, powerImage) {
+  const dimensions = technicalEdgeDimensions(nearestRiggingAnchors(points, bounds), bounds, scale, {
+    role: 'rigging-offset', color: technicalColors.ink, format: mm, offset: 30,
+  });
+  const center = { x: points.reduce((sum, p) => sum + p.x, 0) / points.length, y: points.reduce((sum, p) => sum + p.y, 0) / points.length };
+  for (const alternatives of spanPairs) {
+    const sideDistance = ([i, j]) => {
+      const midpoint = { x: (points[i].x + points[j].x) / 2, y: (points[i].y + points[j].y) / 2 };
+      return Math.min(Math.abs(midpoint.x - bounds.minX), Math.abs(midpoint.x - bounds.maxX),
+        Math.abs(midpoint.y - bounds.minY), Math.abs(midpoint.y - bounds.maxY));
+    };
+    const [i, j] = [...alternatives].sort((a, b) => sideDistance(a) - sideDistance(b))[0];
+    const [a, b] = [points[i], points[j]].sort((a, b) => Math.abs(a.x - b.x) < 1e-6 ? b.y - a.y : a.x - b.x);
+    const distance = Math.hypot(b.x - a.x, b.y - a.y);
+    const nx = (a.y - b.y) / distance, ny = (b.x - a.x) / distance;
+    const available = sign => Math.min(...[a, b].flatMap(({ x, y }) => [
+      Math.abs(nx) < 1e-6 ? Infinity : ((nx * sign > 0 ? bounds.maxX : bounds.minX) - x) / (nx * sign),
+      Math.abs(ny) < 1e-6 ? Infinity : ((ny * sign > 0 ? bounds.maxY : bounds.minY) - y) / (ny * sign),
+    ]));
+    const positive = available(1), negative = available(-1);
+    const gap = points.length === 4 ? (Math.sign((a.x - center.x) * nx + (a.y - center.y) * ny) || 1) * 22
+      : (positive >= negative ? 1 : -1) * Math.min(offset, Math.max(18, Math.max(positive, negative) - 12));
+    dimensions.push({ a, b, offset: gap, label: String(spanMm), role: 'rigging-span', color: technicalColors.ink, fontSize: 14 });
+  }
   if (showMarkers) points.forEach(({ x, y }) => drawTechnicalRiggingMarker(ctx, x, y));
   if (powerImage) {
-    const end = points[powerEnd], other = points[1 - powerEnd];
-    const inward = Math.min(18, distance / 3) / distance;
-    const x = end.x + (other.x - end.x) * inward - nx * direction * 10;
-    const y = end.y + (other.y - end.y) * inward - ny * direction * 10;
+    const end = points[powerEnd];
+    const dx = center.x - end.x, dy = center.y - end.y;
+    const distance = Math.hypot(dx, dy);
+    const inward = distance ? Math.min(18, distance * 2 / 3) / distance : 0;
+    const x = end.x + dx * inward;
+    const y = end.y + dy * inward + (showMarkers ? 10 : distance ? 0 : -14);
     drawContainedImage(ctx, powerImage, x - 10, y - 10, 20, 20);
   }
+  return dimensions;
 }
 
 function drawTechnicalRiggingMarker(ctx, x, y) {
@@ -842,26 +865,18 @@ function drawTechnicalRiggingMarker(ctx, x, y) {
   ctx.restore();
 }
 
-function drawElectricalDimensions(ctx, point, bounds, scale) {
-  drawEdgeDimensions(ctx, point, bounds, scale, 'electrical-dimension', technicalColors.red, dimensionMm, 18 + (point.index % 5) * 14);
-}
-
-function drawEdgeDimensions(ctx, point, bounds, scale, role, color, format, offset) {
+function drawPositionedTechnicalDimension(ctx, { a, angle, length, offset, role, label, color, fontSize }) {
   const previousRole = ctx.textRole;
   ctx.textRole = role;
-  const edgeX = Math.abs(point.x - bounds.minX) <= Math.abs(point.x - bounds.maxX) ? bounds.minX : bounds.maxX;
-  const edgeY = Math.abs(point.y - bounds.minY) <= Math.abs(point.y - bounds.maxY) ? bounds.minY : bounds.maxY;
-  const directionX = point.x < bounds.minX ? -1 : point.x > bounds.maxX ? 1 : edgeX === bounds.minX ? 1 : -1;
-  const directionY = point.y < bounds.minY ? -1 : point.y > bounds.maxY ? 1 : edgeY === bounds.minY ? 1 : -1;
-  const lineX = point.x + directionX * offset, lineY = point.y + directionY * offset;
-  const horizontal = point.wallNormalAxis !== 'x' && format(Math.abs(point.x - edgeX) / scale) !== '0';
-  const vertical = point.wallNormalAxis !== 'y' && format(Math.abs(point.y - edgeY) / scale) !== '0';
-  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1;
-  if (horizontal) { line(ctx, point.x, point.y, point.x, lineY); line(ctx, edgeX, point.y, edgeX, lineY); }
-  if (vertical) { line(ctx, point.x, point.y, lineX, point.y); line(ctx, point.x, edgeY, lineX, edgeY); }
+  ctx.save();
+  ctx.translate(a.x, a.y);
+  ctx.rotate(angle);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  line(ctx, 0, 0, 0, offset);
+  line(ctx, length, 0, length, offset);
+  drawDimension(ctx, 0, offset, length, offset, label, 'horizontal', color, fontSize);
   ctx.restore();
-  if (horizontal) drawDimension(ctx, Math.min(point.x, edgeX), lineY, Math.max(point.x, edgeX), lineY, format(Math.abs(point.x - edgeX) / scale), 'horizontal', color, 12);
-  if (vertical) drawDimension(ctx, lineX, Math.min(point.y, edgeY), lineX, Math.max(point.y, edgeY), format(Math.abs(point.y - edgeY) / scale), 'vertical', color, 12);
   ctx.textRole = previousRole;
 }
 

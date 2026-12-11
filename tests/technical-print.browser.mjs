@@ -83,7 +83,7 @@ try {
   assert.equal(result.customHeadExported, true);
   assert.deepEqual(result.orientations, { reception: [1, 0, 0, 1], tv: [1, 0, 0, 1] });
   const spans = [...result.pages[0].matchAll(/data-bat-text-role="rigging-span"[^>]*>(\d+)<\/text>/g)].map(match => match[1]);
-  assert.deepEqual(spans, ['2000', '700', '1000']);
+  assert.deepEqual(spans, ['2000', '2000', '700', '1000']);
   assert.equal(result.pages[0].match(/data-bat-text-role="rigging-offset"/g)?.length, 6);
   assert.equal(result.pages[0].match(/stroke="#207b4d"/g)?.length, 6, 'Only the two hexagonal points have green target marks');
   assert.doesNotMatch(result.pages[0], /E\d+\.\d+<\/text>/);
