@@ -5,8 +5,8 @@ export function technicalSignRigging(item = {}, entry = {}) {
     .filter(Boolean).join(' ').toLowerCase().replace(/[-_]/g, ' ');
   if (!/enseigne\s+haute/.test(names)) return null;
 
-  const showMarkers = /hexagonal/.test(names);
-  const spanMm = showMarkers ? 700
+  const hexagonal = /hexagonal/.test(names);
+  const spanMm = hexagonal ? 700
     : /2000\s*[x×]|\b2\s*m\b/.test(names) ? 2000
     : /1000\s*[x×]|\b1\s*m\b/.test(names) ? 1000 : 0;
   if (!spanMm) return null;
@@ -16,10 +16,10 @@ export function technicalSignRigging(item = {}, entry = {}) {
   const z = Number(item.z ?? 0);
   if (![angle, x, z].every(Number.isFinite)) return null;
   const half = spanMm / 2000;
-  const turntable = !showMarkers && /\b(?:kit|tournette)\b/.test(names);
+  const turntable = !hexagonal && /\b(?:kit|tournette)\b/.test(names);
   // The 2 m frame hangs from its corners; the 1 m model has two mid-side anchors.
   const local = turntable ? [[0, 0]]
-    : showMarkers ? [[-half, 0], [half, 0]]
+    : hexagonal ? [[-half, 0], [half, 0]]
     : spanMm === 2000 ? [[-half, -half], [half, -half], [-half, half], [half, half]]
     : [[0, -half], [0, half]];
   const points = local.map(([dx, dz]) => ({
@@ -28,7 +28,7 @@ export function technicalSignRigging(item = {}, entry = {}) {
   }));
   const spanPairs = points.length === 4 ? [[[0, 1], [2, 3]], [[0, 2], [1, 3]]]
     : points.length === 2 ? [[[0, 1]]] : [];
-  return { spanMm, points, showMarkers, spanPairs, turntable };
+  return { spanMm, points, hexagonal, spanPairs, turntable };
 }
 
 export function technicalRiggingPowerEnd(points, reserves = []) {

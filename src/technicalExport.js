@@ -703,6 +703,11 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
         ...rigging,
         // The turning mount is already drawn at the center of the assigned sign pictogram.
         drawPower: !(rigging.turntable && pictoImage),
+        spanAnchors: rigging.hexagonal ? hexSignPictoAnchors(pictoImage, {
+          ...frame,
+          x: frame.x + Number(edit?.dx || 0) * technicalA3.width,
+          y: frame.y + Number(edit?.dy || 0) * technicalA3.height,
+        }) : null,
         offset: solidH / 2 + 18,
         powerEnd: technicalRiggingPowerEnd(rigging.points, floor.reserveFootprints),
         points: rigging.points.map(point => ({
@@ -895,19 +900,39 @@ function technicalShelfCabinetDimensions(anchors, items, catalog, { width, depth
   });
 }
 
-function drawTechnicalRigging(ctx, { points, spanMm, spanPairs, showMarkers, offset, powerEnd, drawPower }, bounds, scale, powerImage) {
+function hexSignPictoAnchors(image, frame) {
+  const svg = image?.technicalSvg;
+  const box = svg?.viewBox?.baseVal;
+  if (!(box?.width > 0 && box?.height > 0)) return null;
+  const circles = [...svg.querySelectorAll('circle[cx][cy]')];
+  if (circles.length !== 2) return null;
+  const imageWidth = image.naturalWidth || image.width || 1;
+  const imageHeight = image.naturalHeight || image.height || 1;
+  const fit = Math.min(frame.width / imageWidth, frame.height / imageHeight);
+  // Match the SVG's centered aspect-ratio fit inside the image box.
+  const svgScale = Math.min(imageWidth * fit / box.width, imageHeight * fit / box.height);
+  const imageFrame = { ...frame, width: box.width * svgScale, height: box.height * svgScale };
+  const points = circles.map(circle => electricalPictoPoint(imageFrame, {
+    x: (circle.cx.baseVal.value - box.x) / box.width,
+    y: (circle.cy.baseVal.value - box.y) / box.height,
+  }));
+  return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y) > 1e-6 ? points : null;
+}
+
+function drawTechnicalRigging(ctx, { points, spanMm, spanPairs, spanAnchors, hexagonal, offset, powerEnd, drawPower }, bounds, scale, powerImage) {
   const dimensions = technicalEdgeDimensions(nearestRiggingAnchors(points, bounds), bounds, scale, {
     role: 'rigging-offset', color: technicalColors.ink, format: mm, offset: 30,
   });
   const center = { x: points.reduce((sum, p) => sum + p.x, 0) / points.length, y: points.reduce((sum, p) => sum + p.y, 0) / points.length };
+  const spanPoints = spanAnchors || points;
   for (const alternatives of spanPairs) {
     const sideDistance = ([i, j]) => {
-      const midpoint = { x: (points[i].x + points[j].x) / 2, y: (points[i].y + points[j].y) / 2 };
+      const midpoint = { x: (spanPoints[i].x + spanPoints[j].x) / 2, y: (spanPoints[i].y + spanPoints[j].y) / 2 };
       return Math.min(Math.abs(midpoint.x - bounds.minX), Math.abs(midpoint.x - bounds.maxX),
         Math.abs(midpoint.y - bounds.minY), Math.abs(midpoint.y - bounds.maxY));
     };
     const [i, j] = [...alternatives].sort((a, b) => sideDistance(a) - sideDistance(b))[0];
-    const [a, b] = [points[i], points[j]].sort((a, b) => Math.abs(a.x - b.x) < 1e-6 ? b.y - a.y : a.x - b.x);
+    const [a, b] = [spanPoints[i], spanPoints[j]].sort((a, b) => Math.abs(a.x - b.x) < 1e-6 ? b.y - a.y : a.x - b.x);
     const distance = Math.hypot(b.x - a.x, b.y - a.y);
     const nx = (a.y - b.y) / distance, ny = (b.x - a.x) / distance;
     const available = sign => Math.min(...[a, b].flatMap(({ x, y }) => [
@@ -919,28 +944,16 @@ function drawTechnicalRigging(ctx, { points, spanMm, spanPairs, showMarkers, off
       : (positive >= negative ? 1 : -1) * Math.min(offset, Math.max(18, Math.max(positive, negative) - 12));
     dimensions.push({ a, b, offset: gap, label: String(spanMm), role: 'rigging-span', color: technicalColors.ink, fontSize: 14 });
   }
-  if (showMarkers) points.forEach(({ x, y }) => drawTechnicalRiggingMarker(ctx, x, y));
   if (powerImage && drawPower) {
     const end = points[powerEnd];
     const dx = center.x - end.x, dy = center.y - end.y;
     const distance = Math.hypot(dx, dy);
     const inward = distance ? Math.min(18, distance * 2 / 3) / distance : 0;
     const x = end.x + dx * inward;
-    const y = end.y + dy * inward + (showMarkers ? 10 : distance ? 0 : -14);
+    const y = end.y + dy * inward + (hexagonal ? 10 : distance ? 0 : -14);
     drawContainedImage(ctx, powerImage, x - 10, y - 10, 20, 20);
   }
   return dimensions;
-}
-
-function drawTechnicalRiggingMarker(ctx, x, y) {
-  ctx.save();
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#207b4d';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  line(ctx, x - 7, y, x + 7, y);
-  line(ctx, x, y - 7, x, y + 7);
-  ctx.restore();
 }
 
 function drawPositionedTechnicalDimension(ctx, { a, angle, length, offset, role, label, color, fontSize }) {

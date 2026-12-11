@@ -179,10 +179,8 @@ test('the BAT compensates native reception-desk orientation without losing scene
   }
 });
 
-test('the BAT draws exact rigging spans and offsets but only marks hexagonal attachments', () => {
+test('the BAT draws nominal rigging spans and exact offsets', () => {
   const { api, ctx, text } = runtime();
-  const markers = [];
-  api.drawTechnicalRiggingMarker = (_ctx, x, y) => markers.push([x, y]);
   const base = { id: 'sign', x: .5, z: .25, dimensions: { ceilingMounted: true }, modelSize: [2, 5.8, 2] };
   const hex = { ...base, type: 'asset-enseigne-haute-hexagonale-smcl-1500x1300mm-ht-mqqg851n' };
   const square1 = { ...base, label: 'Enseigne haute 1 m' };
@@ -190,20 +188,18 @@ test('the BAT draws exact rigging spans and offsets but only marks hexagonal att
   const rotated = technicalSignRigging({ ...hex, rotation: 90 });
   assert.deepEqual(rotated.points.map(({ x, z }) => [Math.round(x * 1000), Math.round(z * 1000)]), [[500, 600], [500, -100]]);
   assert.equal(technicalSignRigging({ ...hex, options: { prestigeHidden: true } }), null);
-  for (const [item, labels, markerCount] of [
-    [hex, ['2150', '1750', '700'], 2],
-    [square1, ['2500', '1250', '1000'], 0],
-    [square2, ['1500', '750', '2000', '2000'], 0],
+  for (const [item, labels] of [
+    [hex, ['2150', '1750', '700']],
+    [square1, ['2500', '1250', '1000']],
+    [square2, ['1500', '750', '2000', '2000']],
   ]) {
-    text.length = 0; markers.length = 0;
+    text.length = 0;
     api.drawPlan(ctx, 6, 4, 'back', [item], []);
     assert.deepEqual(text.slice(-1 - labels.length, -1).map(({ value }) => value), labels);
-    assert.equal(markers.length, markerCount);
   }
-  text.length = 0; markers.length = 0;
+  text.length = 0;
   api.drawPlan(ctx, 6, 4, 'back', [hex], [], new Map(), [], [], true, { items: { sign: { hidden: true } } });
   assert.ok(!text.some(({ value }) => value === '700'));
-  assert.equal(markers.length, 0);
 });
 
 test('the sign power symbol follows the end nearest the reserve, including rotated signs', () => {

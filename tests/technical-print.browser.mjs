@@ -31,11 +31,12 @@ try {
     const catalog = [{ type: 'furniture', label: 'Mobilier', modelSize: [1, 1, 0.5], dimensions: { batPictoUrl: url, batPictoPath: 'furniture.svg', reference: 'AMCO-TEST' } }];
     const items = Array.from({ length: 3 }, (_, i) => ({ id: `item-${i}`, type: 'furniture', label: `Objet ${i + 1}`, x: i - 1, z: 0, modelSize: [1, 1, 0.5], dimensions: catalog[0].dimensions }));
     const devicePicto = (width, depth) => ({ batPictoUrl: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${depth}"><rect width="${width}" height="${depth}" fill="#aaa"/><rect y="${depth * .8}" width="${width}" height="${depth * .2}" fill="#222"/></svg>`)}` });
+    const hexPicto = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 425.2 86.48"><rect y="37.36" width="425.2" height="11.76" fill="red"/><circle cx="90" cy="43.24" r="30" fill="white" stroke="#02b702"/><circle cx="330" cy="43.24" r="30" fill="white" stroke="#02b702"/></svg>');
     items.push(
       { id: 'reception', type: 'asset-banque-accueil-bois-1m-signa-mr48wzmt', label: 'Comptoir accueil', x: 2.5, z: .5, rotation: 180, modelSize: [1, 1, .5], dimensions: devicePicto(100, 50) },
       { id: 'tv', type: 'screen', label: 'TV 43', x: .5, wall: 'back', modelSize: [1, .6, .1], dimensions: devicePicto(100, 10) },
       { id: 'rigging', type: 'asset-enseigne-haute-aluminium-2000x2000x1000mm-ht-mrbwze9h', label: 'Enseigne haute 2 m', x: 1.5, z: -.4, rotation: 90, dimensions: { ceilingMounted: true }, modelSize: [2, 5.8, 2] },
-      { id: 'hex-sign', label: 'Enseigne haute hexagonale', x: 0, z: -.5, dimensions: { ceilingMounted: true }, modelSize: [1.6, 5.8, .3] },
+      { id: 'hex-sign', label: 'Enseigne haute hexagonale', x: 0, z: -.5, dimensions: { ceilingMounted: true, batPictoUrl: hexPicto }, modelSize: [1.6, 5.8, .3] },
       { id: 'one-meter-sign', label: 'Enseigne haute 1 m', x: -1.75, z: .8, dimensions: { ceilingMounted: true }, modelSize: [1, 5.8, 1] },
       { id: 'head', type: 'head-smcl', label: 'Tête de cloison gauche', isWallItem: true, wall: 'left', technicalHeadPlan: { x: -3.4, z: 1.2, rotation: 90, width: 1.25, depth: .11 } },
       { id: 'rail', type: 'rail', label: 'Rail LED 3 Spots', x: -1.5, wall: 'back', modelSize: [1, .15, .2] },
@@ -51,8 +52,22 @@ try {
     }));
     const svg = svgPages[0];
     const lightning = [...svg.querySelectorAll('circle[fill="#22346e"]')].map(node => node.closest('svg'));
-    const hexCenter = Number(svg.querySelector('[data-bat-id="hex-sign"] rect').getAttribute('transform').split(' ')[4]);
+    const hex = svg.querySelector('[data-bat-id="hex-sign"]');
+    const hexCenter = hex.querySelector('g[transform]').transform.baseVal.consolidate().matrix.e;
     const isLeftOfHex = Number(lightning[1]?.getAttribute('x')) + 10 < hexCenter;
+    document.body.append(svg);
+    const marks = [...hex.querySelectorAll('circle[stroke="#02b702"]')].map(mark => {
+      const point = svg.createSVGPoint();
+      point.x = mark.cx.baseVal.value;
+      point.y = mark.cy.baseVal.value;
+      return point.matrixTransform(mark.getScreenCTM()).x;
+    });
+    const span = [...svg.querySelectorAll('[data-bat-text-role="rigging-span"]')].find(text => text.textContent === '700');
+    const end = svg.createSVGPoint();
+    end.x = span.x.baseVal.getItem(0).value * 2;
+    const hexSpanAnchored = Math.abs(svg.createSVGPoint().matrixTransform(span.getScreenCTM()).x - marks[0]) < .2
+      && Math.abs(end.matrixTransform(span.getScreenCTM()).x - marks[1]) < .2;
+    svg.remove();
     const pdf = await window.exporter.createTechnicalPlanBlob(input, svg);
     const customSvg = await window.exporter.createTechnicalPlanSvg({
       ...input,
@@ -94,12 +109,12 @@ try {
     const longPages = await window.exporter.createTechnicalPlanSvgPages({ ...input, items: longItems });
     const unsafe = new XMLSerializer().serializeToString(window.svgTools.sanitizeTechnicalSvg('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script><image href="https://invalid.example/image"/><path style="fill:url(https://invalid.example/a)" d="M0 0L10 10"/></svg>'));
     const encode = (blob) => new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsDataURL(blob); });
-    return { pdf: await encode(pdf), type: pdf.type, pages: svgPages.map((svg) => new XMLSerializer().serializeToString(svg)), longPages: longPages.map((svg) => svg.textContent), orientations, unsafe, isLeftOfHex, lightningCount: lightning.length, customHeadExported, kitResult };
+    return { pdf: await encode(pdf), type: pdf.type, pages: svgPages.map((svg) => new XMLSerializer().serializeToString(svg)), longPages: longPages.map((svg) => svg.textContent), orientations, unsafe, isLeftOfHex, hexSpanAnchored, lightningCount: lightning.length, customHeadExported, kitResult };
   });
   assert.equal(result.type, 'application/pdf');
   assert.equal(result.pages.length, 1);
   assert.match(result.pages[0], /<text[^>]*transform="matrix\(0 1 -1 0 [^"]+\)"[^>]*>Allée A<\/text>/);
-  assert.equal(result.pages[0].match(/<svg/g).length, 10, 'Original pictograms, logo and lightning stay vector');
+  assert.equal(result.pages[0].match(/<svg/g).length, 11, 'Original pictograms, logo and lightning stay vector');
   assert.match(result.pages[0], /<title>Stand-ING<\/title>/);
   for (const service of ['EXPOSITION', 'ÉVÉNEMENTIEL', 'AGENCEMENT']) assert.ok(result.pages[0].includes(`>${service}</text>`));
   assert.equal(result.lightningCount, 3);
@@ -110,7 +125,8 @@ try {
   const spans = [...result.pages[0].matchAll(/data-bat-text-role="rigging-span"[^>]*>(\d+)<\/text>/g)].map(match => match[1]);
   assert.deepEqual(spans, ['2000', '2000', '700', '1000']);
   assert.equal(result.pages[0].match(/data-bat-text-role="rigging-offset"/g)?.length, 6);
-  assert.equal(result.pages[0].match(/stroke="#207b4d"/g)?.length, 6, 'Only the two hexagonal points have green target marks');
+  assert.doesNotMatch(result.pages[0], /stroke="#207b4d"/, 'The BAT does not draw its own green targets');
+  assert.equal(result.hexSpanAnchored, true, '700 is drawn between the two circles supplied by the SVG');
   assert.doesNotMatch(result.pages[0], /E\d+\.\d+<\/text>/);
   assert.match(result.pages[0], /data-bat-id="head"[^>]*><rect[^>]*transform="matrix\(0 -1 1 0 /, 'The SMCL head fallback uses its scene yaw');
   assert.doesNotMatch(result.pages[0], />Rail LED 3 Spots<|>TV 43[^<]*<|fill="#ffffff"[^>]*font-size="17"/);
