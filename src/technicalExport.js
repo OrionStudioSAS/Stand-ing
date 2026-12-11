@@ -258,7 +258,8 @@ function technicalSvgPictoDescriptor(item = {}, entry = {}, catalog = []) {
   const paintKey = fillOpacity ? `${baseKey}|fill-opacity:${fillOpacity}` : baseKey;
   const key = electricalPictos.length ? `${paintKey}|electric:${JSON.stringify(electricalPictos)}` : paintKey;
   // These models have their doors on local -Z, while their BAT drawings put the doors at the bottom.
-  const rotationOffset = /^asset-banque-accueil-(?:bois-(?:1|1-5|2)m|blanc-0-5m)-signa(?:-|$)/.test(variantType || '') ? 180 : 0;
+  const rotationOffset = isTechnicalShelfBlock(item, variantEntry || entry)
+    || /^asset-banque-accueil-(?:bois-(?:1|1-5|2)m|blanc-0-5m)-signa(?:-|$)/.test(variantType || '') ? 180 : 0;
   return { key, url, sourceColor, targetColor, targetImageUrl, electrical, electricalPictos, rotationOffset, fillOpacity };
 }
 
@@ -656,7 +657,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
       const point = icon?.url ? electricalPictoPoint(frame, icon) : { x: frame.x, y: frame.y };
       const overlay = icon?.url ? pictoImages.get(icon.url) : null;
       if (overlay) overlays.push({ point, image: overlay, width: icon.size * scale });
-      if (electricalDimensionAllowed(item)) electricalDimensions.push({
+      if (!isTechnicalElectricalCabinet(item, entry) && !isTechnicalShelfBlock(item, entry) && electricalDimensionAllowed(item)) electricalDimensions.push({
         x: point.x + Number(edit.dx || 0) * technicalA3.width,
         y: point.y + Number(edit.dy || 0) * technicalA3.height, index,
       });
@@ -724,6 +725,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
   const layers = { furniture: [], wall: [], supported: [], arch: [], electrical: [] };
   items.forEach((item, index) => {
     const entry = catalog.find(candidate => candidate.type === item.type);
+    if (isTechnicalElectricalCabinet(item, entry) && !technicalPictoImageForItem(item, entry, pictoImages, catalog)) return;
     const layer = isTechnicalElectricalItem(item, entry) ? 'electrical'
       : isWallItem(item) ? 'wall'
       : isTechnicalArch(item) ? 'arch'
@@ -743,6 +745,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
   const planEdges = { minX: planX, maxX: planX + planW, minY: planY, maxY: planY + planH };
   drawTechnicalConstraints(ctx, constraints, scale, toX, toY);
   const dimensions = [
+    ...technicalShelfCabinetDimensions(items, catalog, { width, depth, floorDepth, layout, toX, toY, edits }),
     ...electricalDimensions.flatMap(point => technicalEdgeDimensions({ x: point, y: point }, planEdges, scale, {
       role: 'electrical-dimension', color: technicalColors.red, format: dimensionMm, offset: 18 + (point.index % 5) * 14,
     })),
@@ -832,6 +835,65 @@ function isTechnicalElectricalItem(item, entry) {
   return Boolean(item.autoCounterPower) || /electric/.test(normalizeTechnicalText(item.dimensions?.category || entry?.dimensions?.category || ''));
 }
 
+function technicalAssetName(item = {}, entry = {}) {
+  return normalizeTechnicalText([item.type, item.options?.variantAssetType, item.label, entry?.label].join(' ')).replace(/[-_]+/g, ' ');
+}
+
+function isTechnicalShelfBlock(item, entry) {
+  return /\bbloc\s+3\s+etageres\b/.test(technicalAssetName(item, entry));
+}
+
+function isTechnicalElectricalCabinet(item, entry) {
+  return /\bcoffret\s+electrique\b/.test(technicalAssetName(item, entry));
+}
+
+function technicalShelfCabinetDimensions(items, catalog, { width, depth, floorDepth, layout, toX, toY, edits }) {
+  const entryFor = item => catalog.find(entry => entry.type === item.type);
+  const minX = -width / 2, maxX = width / 2, minZ = -depth / 2, maxZ = minZ + floorDepth;
+  const standWalls = [
+    { axis: 'z', value: minZ, min: minX, max: maxX },
+    ...((layout === 'left' || layout === 'u') ? [{ axis: 'x', value: minX, min: minZ, max: maxZ }] : []),
+    ...((layout === 'right' || layout === 'u') ? [{ axis: 'x', value: maxX, min: minZ, max: maxZ }] : []),
+  ];
+  const reserveWalls = items.flatMap(item => {
+    if (!item.groupId || !/\b(?:cloison|partition|porte|door)\b/.test(technicalAssetName(item, entryFor(item))) || item.technicalHeadPlan) return [];
+    const dims = itemDimensions(item, entryFor(item));
+    if (dims.height < 1.8 || dims.depth > .35) return [];
+    const axis = Math.abs(Math.sin(Number(item.rotation || 0) * Math.PI / 180)) > Math.SQRT1_2 ? 'x' : 'z';
+    const along = Number((axis === 'x' ? item.z : item.x) || 0);
+    return [{ axis, value: Number(item[axis] || 0), min: along - dims.width / 2, max: along + dims.width / 2, groupId: item.groupId }];
+  });
+  const cabinets = items.filter(item => isTechnicalElectricalCabinet(item, entryFor(item)));
+  const position = (item, axis) => Number(item[axis] || 0);
+
+  return items.flatMap(block => {
+    if (!isTechnicalShelfBlock(block, entryFor(block)) || edits.items?.[block.id]?.hidden) return [];
+    const distance = item => Math.hypot(position(item, 'x') - position(block, 'x'), position(item, 'z') - position(block, 'z'));
+    const cabinet = block.groupId ? cabinets.filter(item => item.groupId === block.groupId).sort((a, b) => distance(a) - distance(b))[0] : null;
+    const origin = cabinet || block;
+    const normal = Math.abs(Math.sin(Number(block.rotation || 0) * Math.PI / 180)) > Math.SQRT1_2 ? 'x' : 'z';
+    const walls = [...standWalls, ...reserveWalls.filter(wall => wall.groupId === block.groupId)];
+    const nearestWall = (axis, low, high) => {
+      const across = position(axis === normal ? block : origin, axis);
+      const along = position(origin, axis === 'x' ? 'z' : 'x');
+      const closest = walls.filter(wall => wall.axis === axis && along >= wall.min - .06 && along <= wall.max + .06)
+        .sort((a, b) => Math.abs(a.value - across) - Math.abs(b.value - across))[0];
+      return closest?.value ?? (Math.abs(across - low) <= Math.abs(across - high) ? low : high);
+    };
+    const wallX = nearestWall('x', minX, maxX), wallZ = nearestWall('z', minZ, maxZ);
+    const sideX = Math.sign(position(origin, 'x') - wallX) || (wallX === maxX ? -1 : 1);
+    const sideZ = Math.sign(position(origin, 'z') - wallZ) || (wallZ === maxZ ? -1 : 1);
+    // Workshop standard: project a nominal cabinet center from the corner, not the saved GLB center.
+    const xMm = normal === 'x' ? 250 : 265, zMm = normal === 'z' ? 250 : 265;
+    const x = wallX + sideX * xMm / 1000, z = wallZ + sideZ * zMm / 1000;
+    const style = { role: 'reserve-cabinet-dimension', color: '#304883', fontSize: 15, ticks: true };
+    return [
+      { ...style, a: { x: toX(Math.min(x, wallX)), y: toY(wallZ) }, b: { x: toX(Math.max(x, wallX)), y: toY(wallZ) }, label: String(xMm), offset: -sideZ * 26 },
+      { ...style, a: { x: toX(wallX), y: toY(Math.max(z, wallZ)) }, b: { x: toX(wallX), y: toY(Math.min(z, wallZ)) }, label: String(zMm), offset: -sideX * 28 },
+    ];
+  });
+}
+
 function drawTechnicalRigging(ctx, { points, spanMm, spanPairs, showMarkers, offset, powerEnd, drawPower }, bounds, scale, powerImage) {
   const dimensions = technicalEdgeDimensions(nearestRiggingAnchors(points, bounds), bounds, scale, {
     role: 'rigging-offset', color: technicalColors.ink, format: mm, offset: 30,
@@ -880,7 +942,7 @@ function drawTechnicalRiggingMarker(ctx, x, y) {
   ctx.restore();
 }
 
-function drawPositionedTechnicalDimension(ctx, { a, angle, length, offset, role, label, color, fontSize }) {
+function drawPositionedTechnicalDimension(ctx, { a, angle, length, offset, role, label, color, fontSize, ticks }) {
   const previousRole = ctx.textRole;
   ctx.textRole = role;
   ctx.save();
@@ -888,9 +950,15 @@ function drawPositionedTechnicalDimension(ctx, { a, angle, length, offset, role,
   ctx.rotate(angle);
   ctx.strokeStyle = color;
   ctx.lineWidth = 1;
-  line(ctx, 0, 0, 0, offset);
-  line(ctx, length, 0, length, offset);
-  drawDimension(ctx, 0, offset, length, offset, label, 'horizontal', color, fontSize);
+  if (ticks) {
+    line(ctx, 0, offset, length, offset);
+    for (const x of [0, length]) line(ctx, x - 5, offset + 5, x + 5, offset - 5);
+    drawText(ctx, label, length / 2, offset - 7, fontSize, color, 'normal', 'center');
+  } else {
+    line(ctx, 0, 0, 0, offset);
+    line(ctx, length, 0, length, offset);
+    drawDimension(ctx, 0, offset, length, offset, label, 'horizontal', color, fontSize);
+  }
   ctx.restore();
   ctx.textRole = previousRole;
 }

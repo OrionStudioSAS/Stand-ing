@@ -139,6 +139,34 @@ try {
   const path = join(directory, 'download.pdf');
   await download.saveAs(path);
   assert.equal((await PDFDocument.load(await readFile(path))).getPageCount(), 1);
+  const reserveCabinetChecks = await page.evaluate(async () => {
+    const picto = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><path d="M1 1H85V25Z" fill="#115588"/></svg>');
+    const result = [];
+    for (const [label, rotation, x, z] of [
+      ['Bloc 3 Étagères', 90, -2.7, -1.6],
+      ['Bloc 3 Etageres + Multiprise', 0, 2.6, -1.7],
+    ]) {
+      const svg = await window.exporter.createTechnicalPlanSvg({ width: 6, depth: 4, layout: 'u', catalog: [], items: [
+        { id: 'reserve', label: 'Réserve', isGroup: true, x, z, children: [
+          { id: 'shelves', label, rotation, modelSize: [.95, 1.8, .33], dimensions: { batPictoUrl: picto } },
+          { id: 'cabinet', label: 'Coffret Électrique v2', x: .07, z: .14, dimensions: { category: 'Électricité' } },
+        ] },
+      ] });
+      const block = svg.querySelector('[data-bat-id="reserve-shelves"] g[transform]').transform.baseVal.consolidate().matrix;
+      const dimensions = [...svg.querySelectorAll('[data-bat-text-role="reserve-cabinet-dimension"]')].map(node => {
+        const transform = node.transform.baseVal.consolidate().matrix;
+        return [node.textContent, Math.abs(transform.b) > .5 ? 'vertical' : 'horizontal'];
+      });
+      result.push({ rotation: [block.a, block.b, block.c, block.d], dimensions,
+        cabinetDrawn: Boolean(svg.querySelector('[data-bat-id="reserve-cabinet"]')),
+        genericDimensions: svg.querySelectorAll('[data-bat-text-role="electrical-dimension"]').length });
+    }
+    return result;
+  });
+  assert.deepEqual(reserveCabinetChecks, [
+    { rotation: [0, 1, -1, 0], dimensions: [['250', 'horizontal'], ['265', 'vertical']], cabinetDrawn: false, genericDimensions: 0 },
+    { rotation: [-1, 0, 0, -1], dimensions: [['265', 'horizontal'], ['250', 'vertical']], cabinetDrawn: false, genericDimensions: 0 },
+  ]);
   const floorCheck = await page.evaluate(async (savePdf) => {
     const layouts = [];
     for (const [layout, extension] of [['back', 0], ['left', .06], ['right', .06], ['u', .06]]) {
