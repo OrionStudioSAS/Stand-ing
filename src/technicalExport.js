@@ -641,6 +641,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
   const electricalDimensions = [];
   const electricalOverlays = [];
   const riggingDimensions = [];
+  const shelfCabinetAnchors = [];
   const supportById = new Map(items.map(item => [item.id, item]));
   items.forEach(item => {
     if (item.groupId && !supportById.has(item.groupId)) supportById.set(item.groupId, item);
@@ -649,6 +650,13 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     if (!frame) return;
     const edit = edits.items?.[item.id] || {};
     if (edit.hidden) return;
+    if (isTechnicalShelfBlock(item, entry)) {
+      // Both shelf SVGs use the same viewBox and cabinet rectangle.
+      const center = electricalPictoPoint({ ...frame, width: frame.pictoWidth ?? frame.width, height: frame.pictoHeight ?? frame.height },
+        { x: 68.915 / 256.12, y: 50.505 / 100.21 });
+      shelfCabinetAnchors.push({ item, x: center.x + Number(edit.dx || 0) * technicalA3.width,
+        y: center.y + Number(edit.dy || 0) * technicalA3.height });
+    }
     const descriptor = technicalSvgPictoDescriptor(item, entry, catalog);
     const icons = descriptor?.electricalPictos || [];
     const isElectricalObject = isTechnicalElectricalItem(item, entry);
@@ -745,7 +753,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
   const planEdges = { minX: planX, maxX: planX + planW, minY: planY, maxY: planY + planH };
   drawTechnicalConstraints(ctx, constraints, scale, toX, toY);
   const dimensions = [
-    ...technicalShelfCabinetDimensions(items, catalog, { width, depth, floorDepth, layout, toX, toY, edits }),
+    ...technicalShelfCabinetDimensions(shelfCabinetAnchors, items, catalog, { width, depth, floorDepth, layout, toX, toY }),
     ...electricalDimensions.flatMap(point => technicalEdgeDimensions({ x: point, y: point }, planEdges, scale, {
       role: 'electrical-dimension', color: technicalColors.red, format: dimensionMm, offset: 18 + (point.index % 5) * 14,
     })),
@@ -847,7 +855,8 @@ function isTechnicalElectricalCabinet(item, entry) {
   return /\bcoffret\s+electrique\b/.test(technicalAssetName(item, entry));
 }
 
-function technicalShelfCabinetDimensions(items, catalog, { width, depth, floorDepth, layout, toX, toY, edits }) {
+function technicalShelfCabinetDimensions(anchors, items, catalog, { width, depth, floorDepth, layout, toX, toY }) {
+  if (!anchors.length) return [];
   const entryFor = item => catalog.find(entry => entry.type === item.type);
   const minX = -width / 2, maxX = width / 2, minZ = -depth / 2, maxZ = minZ + floorDepth;
   const standWalls = [
@@ -863,33 +872,25 @@ function technicalShelfCabinetDimensions(items, catalog, { width, depth, floorDe
     const along = Number((axis === 'x' ? item.z : item.x) || 0);
     return [{ axis, value: Number(item[axis] || 0), min: along - dims.width / 2, max: along + dims.width / 2, groupId: item.groupId }];
   });
-  const cabinets = items.filter(item => isTechnicalElectricalCabinet(item, entryFor(item)));
-  const position = (item, axis) => Number(item[axis] || 0);
-
-  return items.flatMap(block => {
-    if (!isTechnicalShelfBlock(block, entryFor(block)) || edits.items?.[block.id]?.hidden) return [];
-    const distance = item => Math.hypot(position(item, 'x') - position(block, 'x'), position(item, 'z') - position(block, 'z'));
-    const cabinet = block.groupId ? cabinets.filter(item => item.groupId === block.groupId).sort((a, b) => distance(a) - distance(b))[0] : null;
-    const origin = cabinet || block;
+  return anchors.flatMap(({ item: block, x, y }) => {
     const normal = Math.abs(Math.sin(Number(block.rotation || 0) * Math.PI / 180)) > Math.SQRT1_2 ? 'x' : 'z';
     const walls = [...standWalls, ...reserveWalls.filter(wall => wall.groupId === block.groupId)];
-    const nearestWall = (axis, low, high) => {
-      const across = position(axis === normal ? block : origin, axis);
-      const along = position(origin, axis === 'x' ? 'z' : 'x');
-      const closest = walls.filter(wall => wall.axis === axis && along >= wall.min - .06 && along <= wall.max + .06)
-        .sort((a, b) => Math.abs(a.value - across) - Math.abs(b.value - across))[0];
-      return closest?.value ?? (Math.abs(across - low) <= Math.abs(across - high) ? low : high);
+    const nearestWall = (axis, low, high, across, along, cross, parallel) => {
+      const candidates = walls.filter(wall => wall.axis === axis && along >= parallel(wall.min - .06) && along <= parallel(wall.max + .06))
+        .map(wall => cross(wall.value));
+      if (!candidates.length) candidates.push(cross(low), cross(high));
+      return candidates.reduce((best, candidate) => Math.abs(candidate - across) < Math.abs(best - across) ? candidate : best);
     };
-    const wallX = nearestWall('x', minX, maxX), wallZ = nearestWall('z', minZ, maxZ);
-    const sideX = Math.sign(position(origin, 'x') - wallX) || (wallX === maxX ? -1 : 1);
-    const sideZ = Math.sign(position(origin, 'z') - wallZ) || (wallZ === maxZ ? -1 : 1);
-    // Workshop standard: project a nominal cabinet center from the corner, not the saved GLB center.
+    const wallX = nearestWall('x', minX, maxX, x, y, toX, toY);
+    const wallY = nearestWall('z', minZ, maxZ, y, x, toY, toX);
+    const sideX = Math.sign(x - wallX) || (wallX === toX(maxX) ? -1 : 1);
+    const sideY = Math.sign(y - wallY) || (wallY === toY(maxZ) ? -1 : 1);
+    // The lines point to the drawn cabinet; the labels remain the fixed workshop dimensions.
     const xMm = normal === 'x' ? 250 : 265, zMm = normal === 'z' ? 250 : 265;
-    const x = wallX + sideX * xMm / 1000, z = wallZ + sideZ * zMm / 1000;
-    const style = { role: 'reserve-cabinet-dimension', color: '#304883', fontSize: 15, ticks: true };
+    const style = { role: 'reserve-cabinet-dimension', color: technicalColors.blue, fontSize: 15 };
     return [
-      { ...style, a: { x: toX(Math.min(x, wallX)), y: toY(wallZ) }, b: { x: toX(Math.max(x, wallX)), y: toY(wallZ) }, label: String(xMm), offset: -sideZ * 26 },
-      { ...style, a: { x: toX(wallX), y: toY(Math.max(z, wallZ)) }, b: { x: toX(wallX), y: toY(Math.min(z, wallZ)) }, label: String(zMm), offset: -sideX * 28 },
+      { ...style, a: { x: Math.min(x, wallX), y }, b: { x: Math.max(x, wallX), y }, label: String(xMm), offset: wallY - y - sideY * 26 },
+      { ...style, a: { x, y: Math.max(y, wallY) }, b: { x, y: Math.min(y, wallY) }, label: String(zMm), offset: wallX - x - sideX * 28 },
     ];
   });
 }
@@ -942,7 +943,7 @@ function drawTechnicalRiggingMarker(ctx, x, y) {
   ctx.restore();
 }
 
-function drawPositionedTechnicalDimension(ctx, { a, angle, length, offset, role, label, color, fontSize, ticks }) {
+function drawPositionedTechnicalDimension(ctx, { a, angle, length, offset, role, label, color, fontSize }) {
   const previousRole = ctx.textRole;
   ctx.textRole = role;
   ctx.save();
@@ -950,15 +951,9 @@ function drawPositionedTechnicalDimension(ctx, { a, angle, length, offset, role,
   ctx.rotate(angle);
   ctx.strokeStyle = color;
   ctx.lineWidth = 1;
-  if (ticks) {
-    line(ctx, 0, offset, length, offset);
-    for (const x of [0, length]) line(ctx, x - 5, offset + 5, x + 5, offset - 5);
-    drawText(ctx, label, length / 2, offset - 7, fontSize, color, 'normal', 'center');
-  } else {
-    line(ctx, 0, 0, 0, offset);
-    line(ctx, length, 0, length, offset);
-    drawDimension(ctx, 0, offset, length, offset, label, 'horizontal', color, fontSize);
-  }
+  line(ctx, 0, 0, 0, offset);
+  line(ctx, length, 0, length, offset);
+  drawDimension(ctx, 0, offset, length, offset, label, 'horizontal', color, fontSize);
   ctx.restore();
   ctx.textRole = previousRole;
 }
@@ -1820,7 +1815,7 @@ function drawRotatedPictoObject(ctx, x, y, w, h, rotation, image, label, fillFoo
   const smallPicto = outsideBadge || Math.min(pictoW, pictoH) < 42;
   const halfHeight = (Math.abs(Math.sin(angle)) * pictoW + Math.abs(Math.cos(angle)) * pictoH) / 2;
   drawBadge(ctx, x, smallPicto ? y + halfHeight + 23 : y, label);
-  return { x, y, width: w, height: h, angle };
+  return { x, y, width: w, height: h, angle, pictoWidth: pictoW, pictoHeight: pictoH };
 }
 
 function drawCeilingObject(ctx, x, y, w, h, rotation, image, color, label, outsideBadge = false) {

@@ -140,7 +140,7 @@ try {
   await download.saveAs(path);
   assert.equal((await PDFDocument.load(await readFile(path))).getPageCount(), 1);
   const reserveCabinetChecks = await page.evaluate(async () => {
-    const picto = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><path d="M1 1H85V25Z" fill="#115588"/></svg>');
+    const picto = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256.12 100.21"><rect x="27.83" y="9.42" width="82.17" height="82.17" fill="#115588"/></svg>');
     const result = [];
     for (const [label, rotation, x, z] of [
       ['Bloc 3 Étagères', 90, -2.7, -1.6],
@@ -150,22 +150,31 @@ try {
         { id: 'reserve', label: 'Réserve', isGroup: true, x, z, children: [
           { id: 'shelves', label, rotation, modelSize: [.95, 1.8, .33], dimensions: { batPictoUrl: picto } },
           { id: 'cabinet', label: 'Coffret Électrique v2', x: .07, z: .14, dimensions: { category: 'Électricité' } },
+          { id: 'partition', label: 'Cloison', z: .4, modelSize: [1, 2.5, .06] },
         ] },
       ] });
       const block = svg.querySelector('[data-bat-id="reserve-shelves"] g[transform]').transform.baseVal.consolidate().matrix;
+      document.body.append(svg);
+      const cabinetRect = svg.querySelector('[data-bat-id="reserve-shelves"] rect[fill="#115588"]').getBoundingClientRect();
       const dimensions = [...svg.querySelectorAll('[data-bat-text-role="reserve-cabinet-dimension"]')].map(node => {
         const transform = node.transform.baseVal.consolidate().matrix;
-        return [node.textContent, Math.abs(transform.b) > .5 ? 'vertical' : 'horizontal'];
+        const origin = svg.createSVGPoint().matrixTransform(node.getScreenCTM());
+        const vertical = Math.abs(transform.b) > .5;
+        // The vertical witness starts at the cabinet SVG, not the hidden GLB or the front partition.
+        const anchored = !vertical || (Math.abs(origin.x - (cabinetRect.left + cabinetRect.width / 2)) < 1
+          && Math.abs(origin.y - (cabinetRect.top + cabinetRect.height / 2)) < 1);
+        return [node.textContent, vertical ? 'vertical' : 'horizontal', anchored, node.getAttribute('fill')];
       });
       result.push({ rotation: [block.a, block.b, block.c, block.d], dimensions,
         cabinetDrawn: Boolean(svg.querySelector('[data-bat-id="reserve-cabinet"]')),
         genericDimensions: svg.querySelectorAll('[data-bat-text-role="electrical-dimension"]').length });
+      svg.remove();
     }
     return result;
   });
   assert.deepEqual(reserveCabinetChecks, [
-    { rotation: [0, 1, -1, 0], dimensions: [['250', 'horizontal'], ['265', 'vertical']], cabinetDrawn: false, genericDimensions: 0 },
-    { rotation: [-1, 0, 0, -1], dimensions: [['265', 'horizontal'], ['250', 'vertical']], cabinetDrawn: false, genericDimensions: 0 },
+    { rotation: [0, 1, -1, 0], dimensions: [['250', 'horizontal', true, '#0057a8'], ['265', 'vertical', true, '#0057a8']], cabinetDrawn: false, genericDimensions: 0 },
+    { rotation: [-1, 0, 0, -1], dimensions: [['265', 'horizontal', true, '#0057a8'], ['250', 'vertical', true, '#0057a8']], cabinetDrawn: false, genericDimensions: 0 },
   ]);
   const floorCheck = await page.evaluate(async (savePdf) => {
     const layouts = [];
