@@ -200,19 +200,31 @@ function technicalSvgPictoUrl(item = {}, entry = {}, catalog = []) {
   return technicalSvgPictoDescriptor(item, entry, catalog)?.url || '';
 }
 
-function technicalSvgPictoDescriptor(item = {}, entry = {}, catalog = []) {
+function technicalPictoAsset(item, entry, catalog) {
   const groupEntry = technicalOverrideGroupEntry(item, catalog) || (entry?.dimensions?.isVariantGroup ? entry : null);
   const variantType = item.options?.variantAssetType || (groupEntry && item.type === groupEntry.type
     ? groupEntry.dimensions?.variantAssets?.[0]?.type || groupEntry.dimensions?.variantAssetTypes?.[0]
     : item.type);
   const variantEntry = catalog.find((candidate) => candidate.type === variantType)
-    || groupEntry?.dimensions?.variantAssets?.find((candidate) => candidate.type === variantType);
+    || groupEntry?.dimensions?.variantAssets?.find((candidate) => candidate.type === variantType)
+    || groupEntry?.dimensions?.variantOptionLinks?.find((link) => link.linkedType === variantType)?.linkedEntry;
+  return { groupEntry, variantType, variantEntry };
+}
+
+function technicalSvgPictoDescriptor(item = {}, entry = {}, catalog = []) {
+  const { groupEntry, variantType, variantEntry } = technicalPictoAsset(item, entry, catalog);
   const variantMeta = groupEntry?.dimensions?.variantMeta?.[variantType] || groupEntry?.dimensions?.variantBatPictos?.[variantType] || {};
-  const sources = [{
+  const cachedVariant = {
     batPictoUrl: item.options?.variantBatPictoUrl,
     batPictoPath: item.options?.variantBatPictoPath,
     batPictoReplaceColor: item.options?.variantBatPictoReplaceColor || undefined,
-  }, variantMeta, groupEntry?.dimensions, item.options, variantEntry?.dimensions, entry?.dimensions, item.dimensions].filter(Boolean);
+  };
+  const signDimensions = /enseigne[\s_-]+haute/i.test(`${variantType || ''} ${variantEntry?.label || ''} ${item.label || ''}`)
+    ? variantEntry?.dimensions : null;
+  // Sign options can swap the physical model while leaving the base sign's SVG cached in the scene.
+  const sources = (signDimensions?.batPictoUrl
+    ? [signDimensions]
+    : [cachedVariant, variantMeta, groupEntry?.dimensions, item.options, variantEntry?.dimensions, entry?.dimensions, item.dimensions]).filter(Boolean);
   const picto = sources.find((source) => source.batPictoUrl);
   const url = picto?.batPictoUrl || '';
   if (!url) return null;
@@ -674,11 +686,14 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     } else if (isTechnicalCeilingItem(item, entry)) {
       const solidW = Math.max(0.32, dims.width || 0.6) * scale;
       const solidH = Math.max(0.18, dims.depth || 0.3) * scale;
-      const rigging = technicalSignRigging(item, entry);
+      const { variantEntry } = technicalPictoAsset(item, entry, catalog);
+      const rigging = technicalSignRigging(item, variantEntry || entry);
       frame = drawCeilingObject(ctx, center.x, center.y, solidW, solidH, item.rotation || 0, pictoImage, color, label, Boolean(rigging));
       const edit = edits.items?.[item.id];
       if (rigging && !edit?.hidden) riggingDimensions.push({
         ...rigging,
+        // The turning mount is already drawn at the center of the assigned sign pictogram.
+        drawPower: !(rigging.turntable && pictoImage),
         offset: solidH / 2 + 18,
         powerEnd: technicalRiggingPowerEnd(rigging.points, floor.reserveFootprints),
         points: rigging.points.map(point => ({
@@ -817,7 +832,7 @@ function isTechnicalElectricalItem(item, entry) {
   return Boolean(item.autoCounterPower) || /electric/.test(normalizeTechnicalText(item.dimensions?.category || entry?.dimensions?.category || ''));
 }
 
-function drawTechnicalRigging(ctx, { points, spanMm, spanPairs, showMarkers, offset, powerEnd }, bounds, scale, powerImage) {
+function drawTechnicalRigging(ctx, { points, spanMm, spanPairs, showMarkers, offset, powerEnd, drawPower }, bounds, scale, powerImage) {
   const dimensions = technicalEdgeDimensions(nearestRiggingAnchors(points, bounds), bounds, scale, {
     role: 'rigging-offset', color: technicalColors.ink, format: mm, offset: 30,
   });
@@ -842,7 +857,7 @@ function drawTechnicalRigging(ctx, { points, spanMm, spanPairs, showMarkers, off
     dimensions.push({ a, b, offset: gap, label: String(spanMm), role: 'rigging-span', color: technicalColors.ink, fontSize: 14 });
   }
   if (showMarkers) points.forEach(({ x, y }) => drawTechnicalRiggingMarker(ctx, x, y));
-  if (powerImage) {
+  if (powerImage && drawPower) {
     const end = points[powerEnd];
     const dx = center.x - end.x, dy = center.y - end.y;
     const distance = Math.hypot(dx, dy);

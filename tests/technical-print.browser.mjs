@@ -66,11 +66,35 @@ try {
     const customHeadExported = Boolean(customSvg.querySelector('linearGradient[id$="-paint"]'))
       && !customSvg.textContent.includes('autre(s) visuel(s)');
 
+    const kitType = 'asset-enseigne-haute-aluminium-2000x2000x1000mm-ht-kit-mrbx0zab';
+    const kitPicto = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="8" stroke="#e30613"/></svg>');
+    const kitSvg = await window.exporter.createTechnicalPlanSvg({
+      ...input,
+      catalog: [{
+        type: 'sign-group', label: 'Enseigne haute', dimensions: { isVariantGroup: true, variantOptionLinks: [{
+          linkedType: kitType,
+          linkedEntry: { type: kitType, label: 'Enseigne haute 2 m + Kit Tournette', dimensions: { batPictoUrl: kitPicto } },
+        }] },
+      }],
+      items: [{
+        id: 'turntable', type: 'sign-group', label: 'Enseigne haute 2 m', x: 0.6, z: 0.4,
+        dimensions: { ceilingMounted: true }, modelSize: [2, 5.8, 2],
+        options: { variantAssetType: kitType, variantBatPictoUrl: url },
+      }],
+    });
+    const kitResult = {
+      usesLivePicto: Boolean(kitSvg.querySelector('[data-bat-id="turntable"] circle[stroke="#e30613"]')),
+      usesCachedPicto: Boolean(kitSvg.querySelector('[data-bat-id="turntable"] linearGradient')),
+      autoLightning: kitSvg.querySelectorAll('circle[fill="#22346e"]').length,
+      offsets: kitSvg.querySelectorAll('[data-bat-text-role="rigging-offset"]').length,
+      spans: kitSvg.querySelectorAll('[data-bat-text-role="rigging-span"]').length,
+    };
+
     const longItems = Array.from({ length: 65 }, (_, i) => ({ ...items[i % 3], id: `long-${i}`, label: `Mobilier ${i + 1}`, options: { variantBatDescription: `DESCRIPTION-COMPLETE-${i + 1}\n${'X'.repeat(400)}\nInstruction 1\nInstruction 2\nInstruction 3\nInstruction finale ${i + 1}` } }));
     const longPages = await window.exporter.createTechnicalPlanSvgPages({ ...input, items: longItems });
     const unsafe = new XMLSerializer().serializeToString(window.svgTools.sanitizeTechnicalSvg('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script><image href="https://invalid.example/image"/><path style="fill:url(https://invalid.example/a)" d="M0 0L10 10"/></svg>'));
     const encode = (blob) => new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsDataURL(blob); });
-    return { pdf: await encode(pdf), type: pdf.type, pages: svgPages.map((svg) => new XMLSerializer().serializeToString(svg)), longPages: longPages.map((svg) => svg.textContent), orientations, unsafe, isLeftOfHex, lightningCount: lightning.length, customHeadExported };
+    return { pdf: await encode(pdf), type: pdf.type, pages: svgPages.map((svg) => new XMLSerializer().serializeToString(svg)), longPages: longPages.map((svg) => svg.textContent), orientations, unsafe, isLeftOfHex, lightningCount: lightning.length, customHeadExported, kitResult };
   });
   assert.equal(result.type, 'application/pdf');
   assert.equal(result.pages.length, 1);
@@ -81,6 +105,7 @@ try {
   assert.equal(result.lightningCount, 3);
   assert.equal(result.isLeftOfHex, true, 'The lightning for the hexagonal sign is on the reserve side');
   assert.equal(result.customHeadExported, true);
+  assert.deepEqual(result.kitResult, { usesLivePicto: true, usesCachedPicto: false, autoLightning: 0, offsets: 2, spans: 0 });
   assert.deepEqual(result.orientations, { reception: [1, 0, 0, 1], tv: [1, 0, 0, 1] });
   const spans = [...result.pages[0].matchAll(/data-bat-text-role="rigging-span"[^>]*>(\d+)<\/text>/g)].map(match => match[1]);
   assert.deepEqual(spans, ['2000', '2000', '700', '1000']);

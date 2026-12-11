@@ -28,7 +28,7 @@ export function technicalSignRigging(item = {}, entry = {}) {
   }));
   const spanPairs = points.length === 4 ? [[[0, 1], [2, 3]], [[0, 2], [1, 3]]]
     : points.length === 2 ? [[[0, 1]]] : [];
-  return { spanMm, points, showMarkers, spanPairs };
+  return { spanMm, points, showMarkers, spanPairs, turntable };
 }
 
 export function technicalRiggingPowerEnd(points, reserves = []) {
