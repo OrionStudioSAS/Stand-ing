@@ -60,6 +60,7 @@ export const englishUi = {
   'Aperçu du cadrage, faites glisser pour déplacer l’image': 'Crop preview: drag to move the image',
   'Taille du visuel': 'Artwork size', 'Réinitialiser le cadrage': 'Reset framing', 'importés · conseillé': 'uploaded · recommended',
   'Ajustement': 'Fit mode', 'Manuel': 'Manual', 'Remplir en recadrant': 'Cover the frame by cropping',
+  'Remplir le cadre': 'Cover', 'Afficher en entier': 'Contain', 'Étirer au cadre': 'Fill',
   'Afficher toute l’image': 'Show the entire image', 'Étirer aux dimensions du cadre': 'Stretch to fit the frame',
   'Activer le logo': 'Enable logo', 'couleurs en option': 'optional colours', 'Réinitialiser': 'Reset', "Import de l'image...": 'Uploading image...',
   "L'arche Prestige est comprise dans la scène de base. Elle se retire uniquement depuis ce menu.": 'The Prestige arch is included in the base stand. Remove it from this menu only.',

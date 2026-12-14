@@ -95,3 +95,27 @@ test('the door fabric uses a metric projection without modifying the source geom
     assert.equal(uv.getY(i), .5 - positions.getY(i) / 2.5);
   }
 });
+
+test('cotton on each door-side edge uses upright, metre-scale UVs instead of the full face texture', () => {
+  for (const end of [-1, 1]) for (const flipY of [false, true]) {
+    const original = new BoxGeometry(1, 2.5, .06);
+    const nativeFinish = new MeshStandardMaterial();
+    const texture = new Texture();
+    texture.flipY = flipY;
+    const cotton = new MeshStandardMaterial({ map: texture });
+    const mesh = new Mesh(original, nativeFinish);
+    mesh.position.y = 1.25;
+    whitenTradePanelEdges(new Group().add(mesh), () => true, [end], cotton, true);
+    const uv = mesh.geometry.getAttribute('uv');
+    const edge = mesh.geometry.groups.find(group => group.materialIndex === 2);
+    const xs = [], ys = [];
+    for (let i = edge.start; i < edge.start + edge.count; i++) {
+      xs.push(uv.getX(i)); ys.push(uv.getY(i));
+      const y = mesh.geometry.getAttribute('position').getY(i) + 1.25;
+      assert.equal(uv.getY(i), flipY ? y / 2.5 : 1 - y / 2.5);
+    }
+    assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - .06) < 1e-6);
+    assert.equal(Math.max(...ys) - Math.min(...ys), 1);
+    assert.ok(original.index, 'The shared model retains its original geometry');
+  }
+});

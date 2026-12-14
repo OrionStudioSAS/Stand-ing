@@ -1,4 +1,4 @@
-import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth } from './signatureArchVariants.js';
+import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth, signatureArchRequiredDepth, signatureLedArchDragPoint } from './signatureArchVariants.js';
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
 import { assetSourceFormat, makeAssetSourceDownload, makeAssetImageDownload } from './assetSourceDownload.js';
 import { isReserveDoorCoverMaterial, isReserveDoorSurroundMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverType,
@@ -1605,7 +1605,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const hydratedItems = useMemo(() => resolveSurfaceAttachments(
     objectBankLoaded ? items.map((item) => {
       const hydrated = hydrateSceneItemFromCatalog(item, availableCatalog);
-      return electricalWallClearance(hydrated) || ((isSmclPartitionHeadItem(hydrated) || siaePartitionHeadPlacementBounds(hydrated))
+      return electricalWallClearance(hydrated) || (isCeilingMountedItem(hydrated) && isHighSignageVisualItem(hydrated)) || ((isSmclPartitionHeadItem(hydrated) || siaePartitionHeadPlacementBounds(hydrated))
         && isLockedPlacementRule(hydrated.placementRule))
         ? constrainItem(hydrated, width, depth, layout, genericCarpetFootprintEnabled) : hydrated;
     }) : items,
@@ -1656,13 +1656,17 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       : []),
     [ledRailsEnabled, autoSpotsRule, availableCatalog, width, depth, layout, automaticReserveItems, manualHydratedItems, ledRailOverrides, ledRailPlan],
   );
-  const ledRailSourceEntries = useMemo(
+  const defaultLedRailEntries = useMemo(
     () => (hasAutoSpotsRule(autoSpotsRule) ? autoSpotsRuleEntries(autoSpotsRule, availableCatalog) : ledRailEntries),
     [autoSpotsRule, availableCatalog, ledRailEntries],
   );
+  const ledRailSourceEntries = useMemo(
+    () => editableLedRailEntries(defaultLedRailEntries, availableCatalog),
+    [defaultLedRailEntries, availableCatalog],
+  );
   const defaultLedRailSizes = useMemo(
-    () => makeLedRailPlan(ledRailSourceEntries, ledSpotCount).map((entry) => ledSpotsPerRail(entry)),
-    [ledRailSourceEntries, ledSpotCount],
+    () => makeLedRailPlan(defaultLedRailEntries, ledSpotCount).map((entry) => ledSpotsPerRail(entry)),
+    [defaultLedRailEntries, ledSpotCount],
   );
   const ledRailSizeOptions = useMemo(() => ledRailAvailableSizes(ledRailSourceEntries), [ledRailSourceEntries]);
   const ledRailSizeVisuals = useMemo(() => Object.fromEntries(ledRailSizeOptions.map((size) => {
@@ -1717,7 +1721,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     [layout, width, depth, manualVisibleItems, automaticReserveItems, automaticPartitionHeadItems],
   );
   const sceneItems = useMemo(() => resolveSpotWallAttachments(
-    resolveHorizontalLedWallPlacements(applyElectricalClearance([...manualHydratedItems, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems, ...(siaeViscom && siaeViscomEnabled ? [siaeViscom] : [])], width, depth, layout), width, depth, layout),
+    resolveHorizontalLedWallPlacements(resolveSignatureLedArchPlacements(applyElectricalClearance([...manualHydratedItems, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems, ...(siaeViscom && siaeViscomEnabled ? [siaeViscom] : [])], width, depth, layout), width, depth), width, depth, layout),
     width, depth, layout,
     { isIgnored: (item) => isHiddenIncludedCounterItem(item) || prestigeBaseHidden(item) || (isSignatureStand && isSignatureArchItem(item) && !signatureArchFitsDepth(item, depth)) },
   ), [manualHydratedItems, automaticReserveItems, automaticMeterCoverItems, automaticPartitionHeadItems, automaticLedItems, automaticSpotItems, siaeViscom, siaeViscomEnabled, width, depth, layout, prestigeArchEnabled, prestigeSignageEnabled, isPrestigeStand, isSignatureStand]);
@@ -2712,7 +2716,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     if (readOnly || blockHighSignPlacement(entry)) return;
     if (addRailsToLedPlan(entry, quantity)) return;
     if (isSignatureStand && isSignatureArchItem(entry) && !signatureArchFitsDepth(entry, depth)) {
-      showPlacementMessage(`Cette arche nécessite au moins ${signatureArchMinimumDepth(signatureArchVariant(entry).size).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur.`);
+      showPlacementMessage(`Cette arche nécessite au moins ${signatureArchRequiredDepth(entry).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur.`);
       return;
     }
     const duplicateHeadSide = duplicatePartitionHeadSide(entry, [...visibleSceneItems, ...automaticPartitionHeadItems]);
@@ -4710,7 +4714,7 @@ function ImageFramingControls({ imageUrl, value = {}, disabled = false, onChange
               <label key={mode} title={tr({ cover: 'Remplir en recadrant', contain: 'Afficher toute l’image', fill: 'Étirer aux dimensions du cadre' }[mode])}>
                 <input type="radio" name={fitGroupId} value={mode} checked={framing.imageFit === mode}
                   onChange={() => selectImageFit(mode)} />
-                <span>{mode[0].toUpperCase() + mode.slice(1)}</span>
+                <span>{tr({ cover: 'Remplir le cadre', contain: 'Afficher en entier', fill: 'Étirer au cadre' }[mode])}</span>
               </label>
             ))}
           </div>
@@ -5211,7 +5215,7 @@ function SignatureArchOptionCard({ standDepth = Infinity, standArea = 0, items =
                 const unavailable = !entry || !signatureArchFitsDepth(entry, standDepth);
                 const active = !unavailable && selectedVariant.size === size;
                 return <button key={size} type="button" className={unavailable ? 'unavailable' : active ? 'active' : ''}
-                  aria-pressed={active} title={tr(unavailable ? (!entry ? 'Cette variante n’est pas configurée pour ce pack' : `Disponible à partir de ${signatureArchMinimumDepth(size).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur`) : undefined)} disabled={busy || unavailable} onClick={() => onVariantChange?.(entry)}>
+                  aria-pressed={active} title={tr(unavailable ? (!entry ? 'Cette variante n’est pas configurée pour ce pack' : `Disponible à partir de ${signatureArchRequiredDepth(entry).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur`) : undefined)} disabled={busy || unavailable} onClick={() => onVariantChange?.(entry)}>
                   <strong>{tr(size)} m</strong><small className={`arch-badge${unavailable ? ' unavailable' : size === 2 ? ' included' : ''}`}>{unavailable ? <><Ban size={10} /> {tr("Non disponible")}</> : size === 2 ? 'Inclus' : '+ 249 €'}</small>
                 </button>;
               })}
@@ -8363,6 +8367,15 @@ function placeSignatureArchAgainstBackWall(item, items, width, depth) {
     if (!collidesWithScene(placed, items, placed.id, width, depth)) return placed;
   }
   return null;
+}
+
+function resolveSignatureLedArchPlacements(items, width, depth) {
+  const reserves = items.filter(isReserveSceneItem);
+  if (!reserves.length) return items;
+  return items.map((item) => {
+    if (!isSignatureLedArch(item) || !collidesWithReserveProtectedArea(item, reserves, item.id)) return item;
+    return placeSignatureArchAgainstBackWall(item, items.filter((other) => !other.options?.prestigeHidden && !other.options?.partitionHeadHidden), width, depth) || item;
+  });
 }
 
 function itemTextureSlots(item = {}) {
@@ -18130,7 +18143,7 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
   const options = sceneLightingOptions(scene, { ...(scene.source_payload?.options || {}), ...(scene.options || {}) },
     scene.stand_presets?.base_config?.autoSpotsRule || scene.stand_presets?.base_config?.options?.autoSpotsRule);
   const manualItems = sceneAdminItems(scene, catalogEntries)
-    .map((item) => electricalWallClearance(item) || (isLockedPlacementRule(item.placementRule)
+    .map((item) => isSignatureLedArch(item) || electricalWallClearance(item) || (isCeilingMountedItem(item) && isHighSignageVisualItem(item)) || (isLockedPlacementRule(item.placementRule)
       && (!isWallItem(item) || isSmclPartitionHeadItem(item) || siaePartitionHeadPlacementBounds(item)))
       ? constrainItem(item, width, depth, layout, options.carpetFootprintEnabled !== false) : item)
     .filter((item) => !item.autoMeterCover
@@ -18159,7 +18172,7 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
       : makeAutomaticLedRailItems(ledEntries, width, depth, layout, ledSpotCountForArea(area), options.ledRailPlan)
         .map((item) => applyLedRailOverride(item, options.ledRailOverrides || {}, width, depth, layout));
   const prestigeStand = isPrestigeScene(scene);
-  return resolveTechnicalWallSurfaces(resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(applyElectricalClearance([
+  return resolveTechnicalWallSurfaces(resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(resolveSignatureLedArchPlacements(applyElectricalClearance([
     ...manualItems,
     ...automaticReserveItems,
     ...automaticMeterCoverItems,
@@ -18167,7 +18180,7 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
       .map((item) => applyPartitionHeadVisualOptions(item, options.partitionHeadVisuals || {})),
     ...ledItems,
     ...(siaeViscom ? [siaeViscom] : []),
-  ], width, depth, layout), width, depth, layout), width, depth, layout, {
+  ], width, depth, layout), width, depth), width, depth, layout), width, depth, layout, {
     isIgnored: (item) => isHiddenPrestigeBaseItem(item, { isPrestigeStand: prestigeStand }),
   }));
 }
@@ -21778,6 +21791,18 @@ function autoSpotsRuleEntries(rule = null, catalogEntries = []) {
   return selected.map((type) => findCatalogEntry(catalogEntries, type)).filter(Boolean);
 }
 
+function editableLedRailEntries(configured, catalogEntries) {
+  // Legacy stand rules can specify just one size. Keep their default plan,
+  // but offer the other size if the stand's pack catalogue carries it.
+  if (!configured.some(isLedRailModelEntry)) return configured;
+  const bySize = new Map();
+  for (const entry of [...configured, ...ledRailCatalogEntries(catalogEntries)]) {
+    const size = ledSpotsPerRail(entry);
+    if (!bySize.has(size)) bySize.set(size, entry);
+  }
+  return [...bySize.values()];
+}
+
 function freeWallIntervals(range, blockers) {
   let intervals = [{ min: range.min, max: range.max }];
   for (const blocker of blockers) {
@@ -21816,7 +21841,9 @@ function distributeInFreeIntervals(count, intervals) {
 
 function makeAutomaticSpotItems(rule, catalogEntries, width, depth, layout, contextItems = [], customPlan = null) {
   const area = Number(width || 0) * Number(depth || 0);
-  const railPlan = resolveLedRailPlan(autoSpotsRuleEntries(rule, catalogEntries), ledSpotCountForArea(area), customPlan);
+  const configured = autoSpotsRuleEntries(rule, catalogEntries);
+  const railEntries = Array.isArray(customPlan) ? editableLedRailEntries(configured, catalogEntries) : configured;
+  const railPlan = resolveLedRailPlan(railEntries, ledSpotCountForArea(area), customPlan);
   if (!railPlan.length) return [];
   const railCount = railPlan.length;
   const walls = availableWalls(layout);
@@ -22601,7 +22628,13 @@ function insetRect(rect, inset = 0) {
   };
 }
 
-function ceilingPlacementRegions(width, depth, layout, itemBounds) {
+function ceilingPlacementRegions(width, depth, layout, itemBounds, highSign = false) {
+  if (highSign) {
+    // Measure the setback from the stand perimeter, independent of walls and floor extensions.
+    const perimeter = { minX: -width / 2, maxX: width / 2, minZ: -depth / 2, maxZ: depth / 2 };
+    const region = itemAllowedRegion(insetRect(perimeter, ceilingObjectEdgeInset), itemBounds);
+    return region ? [region] : [];
+  }
   const base = standFloorBounds(width, depth, layout);
   const safeRegion = itemAllowedRegion(insetRect(base, ceilingObjectEdgeInset), itemBounds);
   if (safeRegion) return [safeRegion];
@@ -23185,6 +23218,9 @@ function smclPartitionHeadWallAxis(item, wall, rawAxis) {
 }
 
 function constrainItem(item, width, depth, layout, carpetFootprintEnabled = true) {
+  if (isSignatureLedArch(item)) {
+    return { ...item, x: signatureArchWallX(item.x, item, width), z: signatureArchBackWallZ(item, depth), rotation: 0, rotationLocked: true };
+  }
   if (isWallItem(item)) {
     if (isObjectWallId(item.wall)) {
       const surface = item.wallSurface;
@@ -23220,7 +23256,7 @@ function constrainItem(item, width, depth, layout, carpetFootprintEnabled = true
   const reserveBounds = isLockedPlacementRule(positionedItem.placementRule) && reserveStructureBounds(positionedItem);
   const bounds = reserveBounds || itemPlacementBounds(positionedItem);
   if (isCeilingMountedItem(positionedItem)) {
-    const placement = closestPlacementInRegions(positionedItem, ceilingPlacementRegions(width, depth, layout, bounds));
+    const placement = closestPlacementInRegions(positionedItem, ceilingPlacementRegions(width, depth, layout, bounds, isHighSignageVisualItem(positionedItem)));
     return {
       ...positionedItem,
       x: placement.x,
@@ -23249,6 +23285,8 @@ function updateSceneItemWithCollision(items, id, patch, width, depth, layout, ca
   const constrained = constrainItem({ ...editableItem, ...patch }, width, depth, layout, carpetFootprintEnabled);
   const positionKeys = ['x', 'z', 'wall', 'wallSide', 'wallSurface', 'rotation'];
   const isPositionPatch = positionKeys.some((key) => hasOwn(patch, key));
+  if (isPositionPatch && isCeilingMountedItem(constrained) && isHighSignageVisualItem(constrained)
+    && !ceilingPlacementRegions(width, depth, layout, itemPlacementBounds(constrained), true).length) return items;
   const candidate = isPositionPatch && isCountertopAccessory(constrained)
     ? placeCountertopAccessory(constrained, resolvedItems)
     : constrained;
@@ -23356,14 +23394,17 @@ function resolveSurfaceAttachments(items = []) {
 }
 
 function placeItemInFreeSpot(item, items, width, depth, layout, carpetFootprintEnabled = true) {
+  if (isSignatureLedArch(item)) return placeSignatureArchAgainstBackWall(item, items, width, depth);
   const firstCandidate = constrainItem(item, width, depth, layout, carpetFootprintEnabled);
   if (isWallItem(firstCandidate)) return placeWallItemInFreeSpot(firstCandidate, items, width, depth, layout);
+  if (isCeilingMountedItem(firstCandidate) && isHighSignageVisualItem(firstCandidate)
+    && !ceilingPlacementRegions(width, depth, layout, itemPlacementBounds(firstCandidate), true).length) return null;
   if (itemPlacementLocked(firstCandidate)) return collidesWithScene(firstCandidate, items, firstCandidate.id, width, depth) ? null : firstCandidate;
   if (!collidesWithScene(firstCandidate, items, firstCandidate.id, width, depth)) return firstCandidate;
 
   const bounds = itemPlacementBounds(firstCandidate);
   const regions = isCeilingMountedItem(firstCandidate)
-    ? ceilingPlacementRegions(width, depth, layout, bounds)
+    ? ceilingPlacementRegions(width, depth, layout, bounds, isHighSignageVisualItem(firstCandidate))
     : placementRegions(width, depth, layout, bounds, carpetFootprintEnabled, electricalWallClearance(firstCandidate));
   const candidates = [];
 
@@ -23426,6 +23467,11 @@ function collidesWithScene(candidate, items, ignoreId = null, width = 0, depth =
     const box = reserveWallCoverBounds(candidate);
     if (items.some(item => item && item.id !== ignoreId && isWallItem(item) && isHorizontalLedWall(item)
       && !isObjectWallId(item.wall) && boxesOverlap(box, horizontalLedWallFootprint(item, width, depth)))) return true;
+  }
+  if (isSignatureLedArch(candidate) && width > 0 && depth > 0) {
+    const box = itemHardCollisionBox(candidate, 0);
+    if (!box || box.minX < -width / 2 - .001 || box.maxX > width / 2 + .001
+      || box.minZ < -depth / 2 - .001 || box.maxZ > depth / 2 + .001) return true;
   }
   if (collidesWithPartitionHeads(candidate, items, ignoreId, width, depth)) return true;
   if (!isWallItem(candidate) && !isCeilingMountedItem(candidate) && collidesWithReserveProtectedArea(candidate, items, ignoreId)) return true;
@@ -23542,7 +23588,8 @@ function collidesWithReserveProtectedArea(candidate, items = [], ignoreId = null
   const candidateBox = itemHardCollisionBox(candidate);
   if (!candidateBox) return false;
   return (items || []).some((item) => {
-    if (!item || item.id === ignoreId || !isReserveSceneItem(item)) return false;
+    if (!item || item.id === ignoreId || (!isReserveSceneItem(item)
+      && !(isSignatureLedArch(item) && isReserveSceneItem(candidate)))) return false;
     const reserveBox = itemHardCollisionBox(item);
     return reserveBox ? boxesOverlap(candidateBox, reserveBox) : false;
   });
@@ -23686,7 +23733,7 @@ function itemGroupBounds(item) {
   };
 
   if (!item.isGroup || !item.children?.length) {
-    if (isCeilingMountedItem(item)) {
+    if (isCeilingMountedItem(item) && !isHighSignageVisualItem(item)) {
       const size = itemDefaultSize(item);
       const d = Number(size?.[2] || 0.7);
       return centeredBounds([0.6, 0.05, d]);
@@ -24055,6 +24102,7 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
   const { departures, finishDeparture } = useSceneDepartures(items, canAnimateSceneDeparture);
   const dragPointerOffset = useRef({ x: 0, z: 0 });
   const dragGrabHeight = useRef(0);
+  const dragGrabZ = useRef(0);
   const draggingItem = useMemo(() => items.find((item) => item.id === draggingId) || null, [items, draggingId]);
   const selectedItem = useMemo(() => items.find((item) => item.id === selectedId) || null, [items, selectedId]);
   const cameraPivot = useMemo(() => {
@@ -24066,7 +24114,9 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
     if (!interactive || !draggingId) return;
     const projectedPoint = draggingItem && isWallItem(draggingItem)
       ? wallDragPointFromRay(event.ray, draggingItem, items, width, depth, cameraPivot, layout)
-      : floorDragPointFromRay(event.ray, cameraPivot, dragGrabHeight.current);
+      : isSignatureLedArch(draggingItem)
+        ? signatureLedArchDragPoint(event.ray, cameraPivot, dragGrabHeight.current, dragGrabZ.current)
+        : floorDragPointFromRay(event.ray, cameraPivot, dragGrabHeight.current);
     if (!projectedPoint) return;
     event.stopPropagation();
     onDragMove(applyDragPointerOffset(projectedPoint, dragPointerOffset.current));
@@ -24110,6 +24160,7 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
             if (!canDragSceneItem(item, canEditLockedItems)) return;
             // Project drag rays at the grab height so perspective does not shift the object.
             dragGrabHeight.current = event.point.y;
+            dragGrabZ.current = event.point.z;
             dragPointerOffset.current = sceneItemDragPointerOffset(
               item,
               { x: event.point.x - cameraPivot[0], z: event.point.z - cameraPivot[2] },
@@ -25952,16 +26003,18 @@ function applyPoweredSurfaceMaterial(material, item = {}) {
   const digitalDisplay = /(?:borne[ -]tactile|(?:caisson|comptoir)[ -]numerique[ -]led|mur[ -]led[ -](?:horizontal|vertical)|totem[ -]lumineux)/.test(text) && led;
   const archDisplay = arch && (isSignatureLedArch(item) ? name === 'led_5500k_15' : /^led_5500k(?:_11|#5)$/.test(name));
   const headDisplay = isSignaturePartitionHeadItem(item) && isPartitionHeadMainImageMaterial(name, material, item);
+  // The two artwork faces of the legacy hexagonal OBJ share _55; keep the edges and hardware shaded.
+  const hexSignArtwork = /enseigne.*hexagon/.test(text) && /^(?:_55|55)$/.test(name);
   const display = material.map && (tvDisplay || digitalDisplay || archDisplay || headDisplay);
-  if (!display && !lampLens && !archLens) return material;
+  if (!display && !hexSignArtwork && !lampLens && !archLens) return material;
 
-  // Screens and lenses emit light; studio shading still applies to their housings.
+  // Artwork and light sources keep their visible colors independently of the studio lighting.
   const powered = new MeshBasicMaterial();
   Material.prototype.copy.call(powered, material);
   powered.toneMapped = false;
   powered.map = material.map || null;
   powered.alphaMap = material.alphaMap || null;
-  powered.color.set(display ? '#ffffff' : archLens ? '#fff1d9' : '#fff9ef');
+  powered.color.set(display || hexSignArtwork ? '#ffffff' : archLens ? '#fff1d9' : '#fff9ef');
   return powered;
 }
 
@@ -26148,7 +26201,7 @@ function applyItemOptionMaterials(material, item, textureOptions = {}, meshName 
     }
   }
 
-  if (isElectricalWhiteItem(item)) {
+  if (isElectricalWhiteItem(item) || isWhiteSpotHousingMaterial(item, materialName)) {
     return brightenElectricalMaterial(material);
   }
 
@@ -26231,6 +26284,12 @@ function isElectricalAccessoryText(text = '') {
 
 function isElectricalWhiteItem(item = {}) {
   return isElectricalAccessoryText(normalizedItemText(item));
+}
+
+function isWhiteSpotHousingMaterial(item = {}, materialName = '') {
+  // The white 30 W GLB uses an inherited black-plastic material name for its casing.
+  return /^plastic_simple_shiny_black_2(?:\.\d+)?$/.test(materialName)
+    && /\bspot[\s_-]+led[\s_-]+blanc[\s_-]+30[\s_-]*w\b/.test(normalizedItemText(item));
 }
 
 function brightenElectricalMaterial(material) {

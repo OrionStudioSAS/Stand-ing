@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, upgradeLegacySignatureArch, isLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth } from '../src/signatureArchVariants.js';
+import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, upgradeLegacySignatureArch, isLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth, signatureArchRequiredDepth, signatureLedArchDragPoint } from '../src/signatureArchVariants.js';
 
 const entries = [2, 3].flatMap(size => ['spot', 'suspension'].map(lighting => ({
   type: `arch-${size}m-${lighting}`,
@@ -61,7 +61,8 @@ test('2m arches require 2.45m depth and 3m arches require 3.45m, independently o
  }
 });
 
-const ledEntries = entries.map(entry => ({...entry,type:entry.type.replace('arch-', 'asset-mur-led-signature-'),label:entry.label.replace('Arche', 'Mur LED')}));
+const ledEntries = entries.map(entry => ({...entry,type:entry.type.replace('arch-', 'asset-mur-led-signature-'),label:entry.label.replace('Arche', 'Mur LED'),
+  dimensions: { size: [1.1, 3.73, signatureArchVariant(entry).size + .57] }}));
 test('LED wall choices keep all three axes independent even when LED assets come first', () => {
   const catalog = [...ledEntries, ...entries];
   for (const entry of entries) {
@@ -74,9 +75,24 @@ test('LED wall choices keep all three axes independent even when LED assets come
     assert.equal(signatureArchFitsDepth(led,2.99),size===2);
     assert.equal(signatureArchFitsDepth(led,2.44),false);
     assert.equal(signatureArchFitsDepth(led,3.44),size===2);
-    assert.equal(signatureArchFitsDepth(led,3.45),true);
+    const threshold = size === 2 ? 2.63 : 3.63;
+    assert.equal(signatureArchRequiredDepth(led), threshold);
+    assert.equal(signatureArchFitsDepth(led, threshold - .01), false);
+    assert.equal(signatureArchFitsDepth(led, threshold), true);
     assert.equal(signatureArchChoice(entries,size,lighting,true),null);
   }
+});
+
+test('the LED wall follows its horizontal axis even from a low camera angle', () => {
+  for (const origin of [{ x: 4, y: 1, z: 8 }, { x: -3, y: 5, z: 2 }]) {
+    const direction = { x: 2.5 - origin.x, y: 1 - origin.y, z: -.5 - origin.z };
+    const magnitude = Math.hypot(direction.x, direction.y, direction.z);
+    Object.keys(direction).forEach(key => direction[key] /= magnitude);
+    const point = signatureLedArchDragPoint({ origin, direction }, [.5, 0, .25], 1, -.5);
+    assert.ok(Math.abs(point.x - 2) < 1e-9);
+    assert.equal(point.z, -.75);
+  }
+  assert.equal(signatureLedArchDragPoint({ origin: { x: -10, y: 1, z: -.5 }, direction: { x: 1, y: 0, z: 0 } }, [0,0,0], 1, -.5), null);
 });
 test('LED wall costs 2570 once plus the 3m supplement and keeps optional carpet pricing', () => {
   for (const entry of ledEntries) {

@@ -17,6 +17,18 @@ const fixtures = [
   materialUrl: file.endsWith('.obj') ? storage + type + '/' + file.replace('.obj', '.mtl') : null,
   x: (index - 2) * 1.5, z: 0, rotation: 0, dimensions: { size }, options: {},
 }));
+{
+  const type = 'asset-enseigne-haute-hexagonale-smcl-1500x1300mm-ht-mqqg851n';
+  const base = storage + type + '/enseigne-haute-hexagonale-smcl-1500x1300mm-ht';
+  fixtures.push({
+    id: 'hex-sign', type, label: 'Enseigne haute hexagonale',
+    modelUrl: base + '.obj', materialUrl: base + '.mtl',
+    x: -1.5, z: 0, rotation: 0, dimensions: {
+      size: [1.5, 1.65, .25], ceilingMounted: true, ceilingBottomY: 1.6, storageRoot: type,
+      storagePaths: ['_55.png', 'alu_tridi.jpg'].map(file => type + '/enseigne-haute-hexagonale-smcl-1500x1300mm-ht/' + file),
+    }, options: {},
+  });
+}
 for (const [index, withMaterials] of [true, false].entries()) {
   const root = storage + 'asset-triplette-mqsb0l9j/';
   fixtures.push({
@@ -25,6 +37,11 @@ for (const [index, withMaterials] of [true, false].entries()) {
     x: -.55 + index * 1.1, z: 1.3, rotation: 0, dimensions: { size: [.23, .05, .13] }, options: {},
   });
 }
+fixtures.push({
+  id: 'spot-white', label: 'Spot LED Blanc 30W', type: 'asset-spot-led-blanc-30w-mqsb6xow',
+  modelUrl: storage + 'asset-spot-led-blanc-30w-mxhilqod/spot-led-blanc-30w.glb',
+  x: 1.65, z: 1.3, rotation: 0, dimensions: { size: [.16, .05, .3], isLedSpotOption: true }, options: {},
+});
 const output = process.env.WHITE_FINISH_SCREENSHOTS || resolve(tmpdir(), 'standing-white-finish');
 await mkdir(output, { recursive: true });
 const appId = resolve('src/__white-finish-app.jsx');
@@ -141,6 +158,17 @@ try {
     assert.ok(result.pixels.blackFront[0] < 100, 'Black podium is not whitened');
     assert.ok(result.pixels.icareTop[0] > 230 && result.pixels.telepheTop[0] > 230, 'Already-correct white GLB tabletops stay white');
     assert.ok(result.pixels.podiumTop[0] - result.pixels.podiumSide[0] > 5, 'White surfaces retain directional shading');
+    const hex = result.materials['hex-sign'];
+    assert.equal(hex._55.type, 'MeshBasicMaterial', 'The artwork on both sides no longer darkens in studio shadow');
+    assert.equal(hex._55.map, true, 'The original artwork stays visible');
+    for (const name of ['_auto_5', 'M07_Charcoal_Gleam', 'Alu_tridi']) assert.equal(hex[name].type, 'MeshPhongMaterial');
+    const spot = result.materials['spot-white'];
+    const housing = spot.Plastic_Simple_Shiny_Black_2;
+    assert.equal(housing.color, 'ffffff');
+    assert.equal(housing.metalness, 0);
+    assert.equal(housing.emissiveIntensity, .22);
+    assert.equal(spot.LED_5500k_2.type, 'MeshBasicMaterial', 'The lens stays luminous');
+    assert.equal(spot.Aluminum_Polished.metalness, .35, 'The housing override does not paint the bare metal');
     for (const id of ['triplette', 'triplette-no-mtl']) {
       for (const material of Object.values(result.materials[id])) {
         assert.equal(material.type, 'MeshStandardMaterial', id + ': electrical finish receives studio fill light');

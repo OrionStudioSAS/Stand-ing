@@ -77,3 +77,19 @@ test('electrical white overrides also upgrade legacy grey Phong finishes to stud
     assert.equal(original.map, map, 'Shared source textures remain unchanged');
   }
 });
+
+test('only the casing of the white 30 W spot gets the white electrical finish', () => {
+  const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const api = vm.createContext({});
+  for (const name of ['normalizedItemText', 'isWhiteSpotHousingMaterial']) {
+    const start = source.indexOf(`function ${name}(`);
+    vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), api);
+  }
+  const spot = { type: 'asset-spot-led-blanc-30w-mqsb6xow', label: 'Spot LED Blanc 30W' };
+  assert.ok(api.isWhiteSpotHousingMaterial(spot, 'plastic_simple_shiny_black_2'));
+  assert.ok(api.isWhiteSpotHousingMaterial({ label: 'Spot LED Blanc 30 W' }, 'plastic_simple_shiny_black_2.001'));
+  assert.ok(!api.isWhiteSpotHousingMaterial(spot, 'aluminum_polished'));
+  assert.ok(!api.isWhiteSpotHousingMaterial(spot, 'led_5500k_2'));
+  assert.ok(!api.isWhiteSpotHousingMaterial({ label: 'Spot LED Noir 30W' }, 'plastic_simple_shiny_black_2'));
+  assert.ok(!api.isWhiteSpotHousingMaterial({ label: 'Rail LED Blanc 3 Spots' }, 'plastic_simple_shiny_black_2'));
+});

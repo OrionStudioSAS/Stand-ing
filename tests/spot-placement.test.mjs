@@ -33,6 +33,27 @@ test('a standalone wall spot never substitutes a rail or enters the automatic ra
   assert.match(source, /if \(addRailsToLedPlan\(entry, quantity\)\) return;[\s\S]*?makeItem\(entry.type, width, depth, layout, entry\)/);
 });
 
+test('a legacy 2-spot rule can render a 3-spot selection without changing its default plan', () => {
+  const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const lighting = vm.createContext({ findCatalogEntry: (catalog, type) => catalog.find(entry => entry.type === type) });
+  for (const name of ['normalizedItemText', 'isLedRailModelEntry', 'ledSpotsPerRail', 'ledRailCatalogEntries',
+    'autoSpotsRuleEntries', 'editableLedRailEntries', 'makeLedRailPlan', 'normalizeLedRailPlan', 'resolveLedRailPlan']) {
+    const start = source.indexOf(`function ${name}(`);
+    vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), lighting);
+  }
+  const two = { type: 'rail-2', label: 'Rail LED 2 Spots' };
+  const preferred = { ...two, type: 'rail-2-configured' };
+  const three = { type: 'rail-3', label: 'Rail LED 3 Spots' };
+  const spot = { type: 'spot-30w', label: 'Spot LED Blanc 30W' };
+  const catalog = [two, three, spot, preferred];
+  const configured = lighting.autoSpotsRuleEntries({ twoSpotType: preferred.type, threeSpotType: '' }, catalog);
+  assert.deepEqual(Array.from(lighting.resolveLedRailPlan(configured, 6)), [preferred, preferred, preferred]);
+  const options = lighting.editableLedRailEntries(configured, catalog);
+  assert.deepEqual(Array.from(options), [preferred, three]);
+  assert.deepEqual(Array.from(lighting.resolveLedRailPlan(options, 6, [3, 2, 2])), [three, preferred, preferred]);
+  assert.deepEqual(Array.from(lighting.editableLedRailEntries(configured, [preferred, spot])), [preferred]);
+});
+
 function assertSafe(target, axis, reserve) {
   const alongX = target.orientation === 'x';
   const x = alongX ? axis : target.normalAxis;
@@ -155,7 +176,8 @@ test('impossible/narrow mounting surfaces do not accept a rail or cause a drag j
 test('exhibitor, pack preview and BAT reconstruction share the same placement validation', () => {
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.match(app, /const sceneItems = useMemo\(\(\) => resolveSpotWallAttachments/);
-  assert.match(app, /return resolveSpotWallAttachments\(applyElectricalClearance\(resolveSurfaceAttachments\(\[\.\.\.presetItems, \.\.\.automaticReserves/);
+  assert.match(app, /const placed = applyElectricalClearance\(resolveSurfaceAttachments\(\[\.\.\.presetItems, \.\.\.automaticReserves/);
+  assert.match(app, /return resolveSpotWallAttachments\(resolveHorizontalLedWallPlacements\(placed, width, depth, layout\)/);
   assert.match(app, /return resolveTechnicalWallSurfaces\(resolveSpotWallAttachments\(/);
   assert.match(app, /onDragPointer=\{dragFromPointer\}/);
 });

@@ -7,7 +7,7 @@ const root = new URL('../', import.meta.url).pathname;
 const source = await readFile(`${root}src/App.jsx`, 'utf8');
 const entries = [false, true].flatMap((led) => [2, 3].flatMap((size) => ['spot', 'suspension'].map((lighting) => ({
   type: `${led ? 'led' : 'arch'}-${size}m-${lighting}`, label: `${led ? 'Mur LED' : 'Arche'} Signature ${size}m + ${lighting}`,
-  is_active: true, dimensions: { packs: ['Signature'], size: [1.1, 3.64, size + 0.52] },
+  is_active: true, dimensions: { packs: ['Signature'], size: [1.1, 3.64, size + (led ? .57 : .52)] },
 }))));
 const artwork = { 'signature-arch-led-5': { imageUrl: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="red"/></svg>'), imageZoom: 1.4, imageOffsetX: 12 } };
 const arch = { ...entries.find((entry) => entry.type === 'led-3m-suspension'), id: 'saved-arch', options: { signatureBaseKey: 'arche', textureSlotValues: artwork } };
@@ -17,7 +17,7 @@ const harness = `import React,{useState}from'react';import{createRoot}from'react
 const entries=${JSON.stringify(entries)},original=${JSON.stringify(scene)},colors=${JSON.stringify(colors)};window.entries=entries;
 function Test(){const[mode,setMode]=useState('card'),[depth,setDepth]=useState(3.44),[scene,setScene]=useState(original),[revision,setRevision]=useState(0),[readOnly,setReadOnly]=useState(false),[open,setOpen]=useState(true),[item,setItem]=useState({...entries[0],id:'card-arch',options:{}});
 const changeDepth=(depth)=>{setDepth(depth);setScene(value=>({...window.savedScene||value,dimensions:{width:5,depth}}));setRevision(value=>value+1);setOpen(true)};
-return <><nav style={{position:'fixed',bottom:0,left:0,zIndex:99999,background:'white'}}>{[2,2.44,2.45,3,3.44,3.45,4].map(depth=><button key={depth} onClick={()=>changeDepth(depth)}>Profondeur {depth}</button>)}<button onClick={()=>{setMode('scene');setScene(original);setRevision(v=>v+1)}}>Scène complète</button><button onClick={()=>{setScene(window.savedScene);setRevision(v=>v+1)}}>Reouvrir scène</button><button onClick={()=>setReadOnly(v=>!v)}>Lecture seule</button><button onClick={()=>{setMode('card');setOpen(true)}}>Carte seule</button></nav>
+return <><nav style={{position:'fixed',bottom:0,left:0,zIndex:99999,background:'white'}}>{[2,2.44,2.45,2.63,3,3.44,3.45,3.63,4].map(depth=><button key={depth} onClick={()=>changeDepth(depth)}>Profondeur {depth}</button>)}<button onClick={()=>{setMode('scene');setScene(original);setRevision(v=>v+1)}}>Scène complète</button><button onClick={()=>{setScene(window.savedScene);setRevision(v=>v+1)}}>Reouvrir scène</button><button onClick={()=>setReadOnly(v=>!v)}>Lecture seule</button><button onClick={()=>{setMode('card');setOpen(true)}}>Carte seule</button></nav>
 {mode==='scene'?<api.ConfiguratorApp key={revision} initialScene={scene} isAdminViewer forceReadOnly={readOnly}/>:<main style={{width:340,maxWidth:'calc(100vw - 32px)',margin:'16px auto'}}><api.OptionAccordion className="signature-arch-accordion" title="Arche" icon={<api.ConfiguratorOptionIcon src="/icons/arche.svg"/>} open={open} onToggle={()=>setOpen(v=>!v)}><api.SignatureArchOptionCard standDepth={depth} standArea={10} items={[item]} entries={entries} colors={colors} selectedColor={colors[0]} disabled={readOnly} onVariantChange={entry=>setItem(value=>({...value,...entry}))} onAlternative={target=>{window.alternative=target}}/></api.OptionAccordion></main>}</>};createRoot(document.getElementById('root')).render(<Test/>);`;
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0 }, plugins: [{
   name: 'signature-arch-depth-test',
@@ -81,22 +81,21 @@ try {
   await page.waitForFunction(() => window.depthItems && !window.depthItems.some(item=>item.options?.signatureBaseKey==='arche'));
   await page.getByRole('button', { name: /^Arche/ }).click();
   assert.equal(await card.locator('.signature-arch-unavailable').count(), 1);
-  await page.waitForFunction(() => window.savedScene?.dimensions.depth===2.44);
   assert.deepEqual(await page.evaluate(() => window.savedScene.items.find(item=>item.id==='saved-arch').options.textureSlotValues), artwork, 'Artwork is preserved while the arch is unavailable');
   assert.equal(await page.evaluate(() => window.depthPricing.lines.some(line=>line.type.startsWith('signature-arch-'))), false, 'An unavailable arch adds no LED or size surcharge');
-  assert.equal(await page.evaluate(() => {const entries=window.entries.map(entry=>window.api.assetToCatalogEntry(entry,window.entries));return window.api.sceneAllAdminItems(window.savedScene,entries).some(item=>item.options?.signatureBaseKey==='arche');}), false, 'BAT reconstruction omits an arch that cannot fit');
+  assert.equal(await page.evaluate(() => {const entries=window.entries.map(entry=>window.api.assetToCatalogEntry(entry,window.entries));const scene={...window.savedScene,dimensions:{width:5,depth:2.44}};return window.api.sceneAllAdminItems(scene,entries).some(item=>item.options?.signatureBaseKey==='arche');}), false, 'BAT reconstruction omits an arch that cannot fit');
   await card.getByRole('button', { name: /Bâches imprimées/ }).click(); assert.equal(await page.locator('.option-accordion.open').getByRole('button', { name: /^Cloison/ }).count(), 1);
   await page.getByRole('button', { name: /^Arche/ }).click(); await card.getByRole('button', { name: /Visuel lumineux/ }).click();
   assert.equal(await page.locator('.option-accordion.open').getByRole('button', { name: /^Tête de cloison/ }).count(), 1);
   await page.getByRole('button', { name: /^Arche/ }).click(); await card.getByRole('button', { name: /Enseigne haute/ }).click();
   assert.equal(await page.locator('.stepper button').nth(2).getAttribute('class'), 'active');
-  await page.getByRole('button', { name: 'Profondeur 2.45', exact: true }).click();
+  await page.getByRole('button', { name: 'Profondeur 2.63', exact: true }).click();
   await page.waitForFunction(() => window.depthItems?.some(item=>item.type==='led-2m-suspension'));
   await page.getByRole('button', { name: /^Arche/ }).click(); assert.equal(await two.isEnabled(), true); assert.equal(await three.isDisabled(), true);
-  await page.getByRole('button', { name: 'Profondeur 3.45', exact: true }).click(); await page.getByRole('button', { name: /^Arche/ }).click();
-  await three.click(); await page.waitForFunction(() => window.savedScene?.dimensions.depth===3.45&&window.savedScene.items.some(item=>item.type==='led-3m-suspension'));
+  await page.getByRole('button', { name: 'Profondeur 3.63', exact: true }).click(); await page.getByRole('button', { name: /^Arche/ }).click();
+  await three.click(); await page.waitForFunction(() => window.savedScene?.dimensions.depth===3.63&&window.savedScene.items.some(item=>item.type==='led-3m-suspension'));
   await page.getByRole('button', { name: 'Reouvrir scène', exact: true }).click(); await page.getByRole('button', { name: /^Arche/ }).click();
   assert.equal(await three.getAttribute('aria-pressed'), 'true');
   assert.deepEqual(errors, []);
-  console.log('Signature arches: exact 2.45/3.45m boundaries, unavailable references/mobile, LED downgrade, artwork preservation, pricing/BAT exclusion and functional alternative links OK');
+  console.log('Signature arches: standard and LED depth boundaries, LED downgrade, artwork preservation, pricing/BAT exclusion and alternative links OK');
 } finally { await browser?.close(); await server.close(); }

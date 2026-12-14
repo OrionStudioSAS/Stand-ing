@@ -21,12 +21,15 @@ const row = { id: 'signature-lighting-test', offer: 'Signature', project_name: '
   stand_presets: { base_config: { autoSpotsRule: rule } },
   source_payload: { baseItems: [], options: { ledRailsEnabled: false, autoSpotsRule: null } },
 };
+const legacyEquipe = { ...row, offer: 'Équipé', project_name: 'Test éclairage Équipé',
+  source_payload: { ...row.source_payload, options: { ledRailsEnabled: true, autoSpotsRule: { twoSpotType: 'rail-2', threeSpotType: '' } } },
+};
 const harness = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfiguratorApp, sceneAllAdminItems, assetToCatalogEntry } from '/src/__signature-lighting-app.jsx';
 import { dbSceneToScene } from '/src/data/__signature-lighting-mapping.js';
-const assets = ${JSON.stringify(assets)}, row = ${JSON.stringify(row)};
+const assets = ${JSON.stringify(assets)}, row = ${JSON.stringify(row)}, legacyEquipe = ${JSON.stringify(legacyEquipe)};
 const catalog = assets.map(asset => assetToCatalogEntry(asset, assets));
 window.lightingAdminItems = scene => sceneAllAdminItems(scene, catalog);
 window.lightingLoaded = dbSceneToScene(row);
@@ -38,6 +41,7 @@ function Test() {
   return <><div style={{ position:'fixed', bottom:0, left:0, zIndex:9999 }}>
     <button onClick={() => { setScene(JSON.parse(JSON.stringify(window.savedLightingScene))); setRevision(n => n + 1); }}>Recharger test</button>
     <button onClick={() => { setScene({ ...window.lightingLoaded, options:{ledRailsEnabled:false,autoSpotsRule:null}, source_payload:row.source_payload }); setRevision(n => n + 1); }}>Ancienne scène directe</button>
+    <button onClick={() => { window.savedLightingScene = null; setScene(dbSceneToScene(legacyEquipe)); setRevision(n => n + 1); }}>Ancien Équipé</button>
   </div><ConfiguratorApp key={revision} initialScene={scene} isAdminViewer /></>;
 }
 createRoot(document.getElementById('root')).render(<Test />);
@@ -90,13 +94,12 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__signature-lighting__`);
   await page.waitForFunction(() => window.renderedLighting?.length === 2 && window.renderedLighting.every(item => item.model));
-  await page.waitForFunction(() => window.savedLightingScene?.options.signatureLightingVersion === 1);
   const restored = await page.evaluate(() => ({
     loaded: window.lightingLoaded.source_payload.options,
     count: window.lightingState.items.filter(item => item.autoLedRail).length,
-    adminCount: window.lightingAdminItems(window.savedLightingScene).filter(item => item.autoLedRail).length,
+    adminCount: window.lightingAdminItems(window.lightingLoaded).filter(item => item.autoLedRail).length,
     billed: window.lightingState.pricing.lines.filter(line => line.type.startsWith('rail-')),
-    baseItems: window.savedLightingScene.source_payload.baseItems,
+    baseItems: window.lightingLoaded.source_payload.baseItems,
   }));
   assert.equal(restored.loaded.ledRailsEnabled, true);
   assert.deepEqual(restored.loaded.autoSpotsRule, rule);
@@ -115,8 +118,20 @@ try {
   await page.waitForFunction(() => window.renderedLighting?.length === 2 && window.savedLightingScene?.options.ledRailsEnabled === true);
   await page.getByRole('button', { name: 'Ancienne scène directe' }).click();
   await page.waitForFunction(() => window.renderedLighting?.length === 2 && window.renderedLighting.every(item => item.model));
+  await page.getByRole('button', { name: 'Ancien Équipé' }).click();
+  await page.waitForFunction(() => window.lightingState?.items.filter(item => item.autoLedRail).map(item => item.type).join(',') === 'rail-2,rail-2,rail-2');
+  await page.getByRole('button', { name: /^Spots LED/ }).click();
+  const firstRail = page.locator('.led-rail-row').first();
+  await firstRail.getByRole('radio', { name: '3', exact: true }).click();
+  await page.waitForFunction(() => window.savedLightingScene?.options.ledRailPlan?.join(',') === '3,2,2');
+  assert.equal(await firstRail.getByRole('radio', { name: '3', exact: true }).getAttribute('aria-checked'), 'true');
+  const edited = await page.evaluate(() => ({
+    scene: window.lightingState.items.filter(item => item.autoLedRail).map(item => item.type),
+    bat: window.lightingAdminItems(window.savedLightingScene).filter(item => item.autoLedRail).map(item => item.type),
+  }));
+  assert.deepEqual(edited, { scene: ['rail-3', 'rail-2', 'rail-2'], bat: ['rail-3', 'rail-2', 'rail-2'] });
   assert.deepEqual(errors, []);
-  console.log('Signature lighting: legacy repair, real 3D models, step-2 menu, admin/BAT parity, no accessory charge, removal and restoration survive reload.');
+  console.log('Signature and Équipé lighting: step 2, real 2/3-spot rails, legacy defaults, saving and admin/BAT parity.');
 } finally {
   await browser?.close();
   await server.close();

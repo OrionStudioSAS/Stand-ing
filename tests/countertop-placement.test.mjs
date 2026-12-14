@@ -23,6 +23,7 @@ function placementContext() {
     collidesWithPartitionHeads: () => false,
     itemCollisionEnabled: () => true,
     isSignatureArchItem: () => false,
+    isSignatureLedArch: () => false,
     hasOwn: (object, key) => Object.prototype.hasOwnProperty.call(object, key),
     stableCartValue: JSON.stringify,
     releasePlacementRuleForManualEdit: (item) => item,

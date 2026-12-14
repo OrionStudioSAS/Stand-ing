@@ -58,9 +58,25 @@ export function whitenTradePanelEdges(model, isPanelMaterial, cottonEnds = [], c
       }
     }
     if (!hasEdge) return;
-    mesh.geometry = geometry.clone();
+    mesh.geometry = hasCotton && whiteBase && index ? geometry.toNonIndexed() : geometry.clone();
     mesh.geometry.clearGroups();
     ranges.forEach(({ start, count, materialIndex }) => mesh.geometry.addGroup(start, count, materialIndex));
+    if (hasCotton && whiteBase) {
+      // These short faces run along local Z, not X. Use the same upright metric
+      // grain as the cotton around the door, rather than the imported edge UVs.
+      const vertices = mesh.geometry.getAttribute('position');
+      const uv = mesh.geometry.getAttribute('uv') || new Float32BufferAttribute(new Float32Array(vertices.count * 2), 2);
+      for (const { start, count, materialIndex } of ranges) {
+        if (materialIndex !== cottonIndex) continue;
+        for (let i = start; i < start + count; i += 1) {
+          a.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+          const v = a.y / 2.5;
+          uv.setXY(i, .5 - Math.sign(a.x) * a.z, cottonMaterial.map?.flipY ? v : 1 - v);
+        }
+      }
+      uv.needsUpdate = true;
+      mesh.geometry.setAttribute('uv', uv);
+    }
     const edge = whiteTradePanelMaterial(materials.find(isPanelMaterial), 'White panel edge');
     mesh.material = hasCotton ? [...materials, edge, cottonMaterial] : [...materials, edge];
     resources.push(mesh.geometry, edge);

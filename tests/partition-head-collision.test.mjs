@@ -31,6 +31,7 @@ function collisionContext() {
     snapWallAxis: (value) => Math.round(value / .1) * .1,
     signatureArchPlacementStep: 0.25,
     signatureArchTotemDepth: 0.55,
+    ceilingObjectEdgeInset: 0.5,
     isCeilingMountedItem: (item) => Boolean(item?.dimensions?.ceilingMounted),
     isCountertopAccessory: () => false,
     isPosterItem: () => false,
@@ -45,7 +46,7 @@ function collisionContext() {
     hasOwn: (object, key) => Object.hasOwn(object, key),
   });
   for (const name of [
-    'normalizedItemText', 'isHorizontalLedWall', 'isPartitionHeadItem', 'isAutomaticPartitionHeadItem',
+    'normalizedItemText', 'isHighSignageVisualItem', 'isHorizontalLedWall', 'isPartitionHeadItem', 'isAutomaticPartitionHeadItem',
     'isSmclPartitionHeadItem', 'smclPartitionHeadSide', 'isSignaturePartitionHeadItem',
     'isAutomaticReserveItem', 'isReserveSceneItem', 'isPrestigeArchItem', 'isSignatureArchItem',
     'isWallItemType', 'isWallItem', 'normalizeModelSize', 'itemDefaultSize',
@@ -59,7 +60,7 @@ function collisionContext() {
     'wallItemAxisRange', 'smclPartitionHeadWallAxis', 'applyWallPlacementRule',
     'partitionHeadModelBounds', 'partitionHeadPhysicalBox', 'partitionHeadBatPictoFrame', 'technicalPartitionHeadPose', 'collidesWithPartitionHeads',
     'collidesWithScene', 'horizontalLedWallFootprint', 'isObjectWallId', 'signatureArchWallX', 'signatureArchBackWallZ',
-    'placeSignatureArchAgainstBackWall', 'isTransformPatch', 'standFloorBounds',
+    'placeSignatureArchAgainstBackWall', 'resolveSignatureLedArchPlacements', 'isTransformPatch', 'standFloorBounds', 'itemAllowedRegion', 'insetRect', 'ceilingPlacementRegions',
     'sideWallLength', 'sideWallStartZ', 'sideWallEndZ', 'sideWallCenterZ', 'wallAxisLimits',
     'freeWallIntervals', 'wallCoverSurfaceOptions', 'wallCoverDisplaySegments', 'wallCoverDisplayIntervals',
     'wallCoverDisplayBlockers', 'wallCoverSegmentFromInterval', 'wallCoverSegmentId',
@@ -411,6 +412,41 @@ test('Signature arch variant placement finds the nearest clear back-wall positio
   assert.equal(context.placeSignatureArchAgainstBackWall(arch, [], 0.8, 4), null, 'An oversized arch is not accepted even without other objects');
   const clamped = context.placeSignatureArchAgainstBackWall({ ...arch, x: 99 }, [], 4, 4);
   assert.ok(Math.abs(clamped.x - 1.39) < 1e-9);
+});
+
+test('LED arches cannot overlap a reserve in either move order or protrude beyond the stand', () => {
+  const context = collisionContext();
+  const led = { ...arch, type: 'asset-mur-led-signature-3m-spot', x: 0, z: -.155, dimensions: { size: [1.1, 3.73, 3.57] } };
+  const room = { id: 'room', type: 'reserve-test', label: 'Réserve', x: 0, z: -1.35, dimensions: { size: [1, 2.5, 1] } };
+  assert.equal(context.collidesWithScene(led, [room], led.id, 4, 4), true);
+  assert.equal(context.collidesWithScene(room, [led], room.id, 4, 4), true);
+  assert.equal(context.collidesWithScene({ ...led, x: 1.65 }, [], led.id, 4, 4), true);
+  assert.equal(context.collidesWithScene({ ...led, z: .3 }, [], led.id, 4, 4), true);
+  assert.equal(context.placeSignatureArchAgainstBackWall(led, [], 4, 3.62), null);
+  const clear = context.placeSignatureArchAgainstBackWall(led, [room], 4, 4);
+  assert.ok(clear);
+  assert.equal(context.collidesWithScene(clear, [room], led.id, 4, 4), false);
+  assert.equal(context.resolveSignatureLedArchPlacements([led, room], 4, 4)[0].x, clear.x);
+});
+
+test('high signs stay 50 cm back from all four stand edges, regardless of walls', () => {
+  const context = collisionContext();
+  const sign = { label: 'Enseigne haute', dimensions: { size: [2, 1, 1], ceilingMounted: true }, rotation: 90 };
+  const bounds = context.itemPlacementBounds(sign);
+  assert.ok(Math.abs(bounds.maxX - .5) < 1e-9);
+  assert.ok(Math.abs(bounds.maxZ - 1) < 1e-9);
+  for (const layout of ['back', 'left', 'right', 'u']) {
+    const [region] = context.ceilingPlacementRegions(4, 4, layout, bounds, true);
+    assert.ok(Math.abs(region.minX + 1) < 1e-9, layout);
+    assert.ok(Math.abs(region.maxX - 1) < 1e-9, layout);
+    assert.ok(Math.abs(region.minZ + .5) < 1e-9, layout);
+    assert.ok(Math.abs(region.maxZ - .5) < 1e-9, layout);
+    assert.equal(context.ceilingPlacementRegions(1.5, 2.5, layout, bounds, true).length, 0);
+  }
+  const square = context.itemPlacementBounds({ ...sign, rotation: 0, dimensions: { size: [2, 1, 2], ceilingMounted: true } });
+  const [exactFit] = context.ceilingPlacementRegions(3, 3, 'u', square, true);
+  assert.deepEqual({ ...exactFit }, { minX: 0, maxX: 0, minZ: 0, maxZ: 0 });
+  assert.equal(context.ceilingPlacementRegions(3, 3, 'u', context.itemPlacementBounds({ ...sign, rotation: 45, dimensions: { size: [2, 1, 2], ceilingMounted: true } }), true).length, 0);
 });
 
 test('horizontal LED walls cannot mount on reserve partitions, clip stand edges or overlap a reserve', () => {

@@ -28,7 +28,7 @@ const models = await Promise.all(variants.map(async ([type, , file, , storageTyp
   assert.ok(response.ok, file);
   return Buffer.from(await response.arrayBuffer());
 }));
-const entries = variants.map(([type, label, , size], index) => ({ type, label, is_active: true, model_url: `/__arch-${index}.glb`, dimensions: { packs:['Signature'], size:[1.1,3.64,size === 3 ? 3.52 : 2.52] } }));
+const entries = variants.map(([type, label, , size], index) => ({ type, label, is_active: true, model_url: `/__arch-${index}.glb`, dimensions: { packs:['Signature'], size:[1.1,index >= 6 ? 3.73 : 3.64,size + (index >= 6 ? .57 : .52)] } }));
 const art = (color) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="${color}"/></svg>`);
 const slots = { 'signature-arch-led-5':{imageUrl:art('red'),imageZoom:1.2,imageOffsetX:3}, 'signature-arch-led-30':{imageUrl:art('cyan'),imageZoom:1.1,imageOffsetY:4} };
 const arch = { ...entries[0], modelUrl: entries[0].model_url, id:'arch', x:0,z:-0.68,rotation:0,options:{signatureBaseKey:'arche',signatureArchColorId:'1964',signatureArchColorCode:'1964',signatureArchColorName:'Rouge',signatureArchColorHex:'#d20014',signatureArchColorImage:art('#d20014'),textureSlotValues:slots} };
@@ -37,7 +37,7 @@ const source = await readFile('src/App.jsx','utf8');
 const appId = resolve('src/__arch-variants-app.jsx'), pageId = resolve('src/__arch-variants-page.jsx'), storeId = resolve('src/data/sceneStore.js');
 const harness = `import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {ConfiguratorApp} from '/src/__arch-variants-app.jsx';
 localStorage.setItem('standing-config-intro:arch-variants','started');localStorage.setItem('standing-config-tutorial:arch-variants','done');
-function Test(){const [scene,setScene]=useState(${JSON.stringify(scene)}),[revision,setRevision]=useState(0);return <><button style={{position:'fixed',bottom:0,left:0,zIndex:99999}} onClick={()=>{setScene(window.savedScene);setRevision(n=>n+1)}}>Reouvrir test</button><button style={{position:'fixed',bottom:0,left:140,zIndex:99999}} onClick={()=>{setScene({...window.savedScene,dimensions:{...window.savedScene.dimensions,depth:2.99}});setRevision(n=>n+1)}}>Profondeur courte test</button><button style={{position:'fixed',bottom:0,left:340,zIndex:99999}} onClick={()=>{setScene({...window.savedScene,dimensions:{...window.savedScene.dimensions,depth:3.45}});setRevision(n=>n+1)}}>Profondeur 3m45 test</button><ConfiguratorApp key={revision} initialScene={scene} isAdminViewer /></>};createRoot(document.getElementById('root')).render(<Test/>);`;
+function Test(){const [scene,setScene]=useState(${JSON.stringify(scene)}),[revision,setRevision]=useState(0);return <><button style={{position:'fixed',bottom:0,left:0,zIndex:99999}} onClick={()=>{setScene(window.savedScene);setRevision(n=>n+1)}}>Reouvrir test</button><button style={{position:'fixed',bottom:0,left:140,zIndex:99999}} onClick={()=>{setScene({...window.savedScene,dimensions:{...window.savedScene.dimensions,depth:2.99}});setRevision(n=>n+1)}}>Profondeur courte test</button><button style={{position:'fixed',bottom:0,left:340,zIndex:99999}} onClick={()=>{setScene({...window.savedScene,dimensions:{...window.savedScene.dimensions,depth:3.63}});setRevision(n=>n+1)}}>Profondeur 3m63 test</button><ConfiguratorApp key={revision} initialScene={scene} isAdminViewer /></>};createRoot(document.getElementById('root')).render(<Test/>);`;
 // Inspect the materials and carpet plane actually mounted in the Three.js scene.
 const probe = `useFrame(({scene})=>{const paints=[],images=[],footprints=[],ledModels=[];scene.traverse(node=>{
   if(node.name.startsWith('Mur_LED_Signature_'))ledModels.push(node.name);
@@ -156,13 +156,13 @@ try{
   await page.waitForFunction(()=>window.savedScene?.dimensions.depth===2.99&&window.savedScene.items.some(i=>i.options.signatureArchSizeM===2));
   await page.getByRole('button',{name:/^Arche/}).click();
   assert.equal(await sizeGroup.getByRole('button',{name:/^3 m/}).isDisabled(),true);assert.equal(await ledSwitch.getAttribute('aria-checked'),'true');assert.equal(await page.evaluate(()=>window.archPricing.lines.filter(l=>l.type.startsWith('signature-arch-led-wall-')).length),1);
-  assert.equal(await sizeGroup.getByRole('button',{name:/^3 m/}).getAttribute('title'),'Disponible à partir de 3,45 m de profondeur');
+  assert.equal(await sizeGroup.getByRole('button',{name:/^3 m/}).getAttribute('title'),'Disponible à partir de 3,63 m de profondeur');
   assert.match(await sizeGroup.getByRole('button',{name:/^3 m/}).innerText(),/Non disponible/);
   assert.deepEqual(await page.evaluate(()=>window.savedScene.items.find(i=>i.options.signatureBaseKey==='arche').options.textureSlotValues['signature-arch-led-30']),{...slots['signature-arch-led-30'],visualPending:true});
   assert.equal(await page.evaluate(()=>window.archPricing.lines.filter(l=>l.type.startsWith('signature-arch-size-')).length),0);
-  await page.getByRole('button',{name:'Profondeur 3m45 test',exact:true}).click();await page.getByRole('button',{name:/^Arche/}).click();
+  await page.getByRole('button',{name:'Profondeur 3m63 test',exact:true}).click();await page.getByRole('button',{name:/^Arche/}).click();
   assert.equal(await sizeGroup.getByRole('button',{name:/^3 m/}).isEnabled(),true);
   await sizeGroup.getByRole('button',{name:/^3 m/}).click();
-  await page.waitForFunction(()=>window.savedScene?.dimensions.depth===3.45&&window.savedScene.items.some(i=>i.options.signatureArchSizeM===3));
+  await page.waitForFunction(()=>window.savedScene?.dimensions.depth===3.63&&window.savedScene.items.some(i=>i.options.signatureArchSizeM===3));
   assert.deepEqual(errors,[]);console.log('Eight arch models + legacy migration: LED toggle/pricing/depth, size + lighting selection, single supplement, image framing/color preservation and reopening OK');
 }finally{await browser?.close();await server.close();}

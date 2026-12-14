@@ -754,6 +754,7 @@ test('the BAT uses the moved reserve and refreshes the TV surface from its curre
   api.sceneLightingOptions = sceneLightingOptions;
   api.resolveSpotWallAttachments = (items) => items;
   api.resolveHorizontalLedWallPlacements = (items) => items;
+  api.resolveSignatureLedArchPlacements = (items) => items;
   const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   for (const name of ['sceneAllAdminItems', 'resolveTechnicalWallSurfaces', 'isObjectWallId', 'serializeObjectWallSurface', 'safeObjectWallSide', 'protectedObjectOutsideSide']) {
     const start = appSource.indexOf(`function ${name}(`);
@@ -765,6 +766,7 @@ test('the BAT uses the moved reserve and refreshes the TV surface from its curre
     sceneOfferLabel: (scene) => scene.offer || '',
     isPrestigeScene: () => false,
     isSpotWallItem: () => false,
+    isCeilingMountedItem: () => false,
     isLockedPlacementRule: () => false,
     isSignatureScene: () => false, reserveRuleBands: [], signatureReserveRuleBands: [],
     sceneReserveRules: () => [], activeReserveRule: () => ({}), reserveRuleBandsForPack: () => [], makeSiaeViscomItem: () => null,

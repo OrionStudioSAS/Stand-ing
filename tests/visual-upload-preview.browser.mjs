@@ -102,11 +102,11 @@ try {
   const bannerZoom = bannerFraming.getByRole('slider');
   await bannerZoom.press('ArrowRight');
   await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageZoom === 1.05);
-  await bannerFraming.getByText('Cover', { exact: true }).click();
+  await bannerFraming.getByText('Remplir le cadre', { exact: true }).click();
   await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageFit === 'cover' && window.savedScene.options.wallCovers.back.imageZoom === 1);
   assert.equal(await bannerZoom.inputValue(), '100');
   assert.equal(await bannerZoom.isDisabled(), true);
-  await bannerFraming.getByText('Contain', { exact: true }).click();
+  await bannerFraming.getByText('Afficher en entier', { exact: true }).click();
   await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageFit === 'contain');
   assert.equal(await bannerZoom.isDisabled(), true);
   const bannerLeftPixel = (white) => page.waitForFunction(white => {
@@ -116,7 +116,7 @@ try {
     return white ? red > 240 && green > 240 : red < 50 && green > 80;
   }, white);
   await bannerLeftPixel(true);
-  await bannerFraming.getByText('Fill', { exact: true }).click();
+  await bannerFraming.getByText('Étirer au cadre', { exact: true }).click();
   await page.waitForFunction(() => window.savedScene.options.wallCovers.back.imageFit === 'fill');
   assert.equal(await bannerZoom.isDisabled(), true);
   await bannerLeftPixel(false);
@@ -138,7 +138,7 @@ try {
   const archFraming = page.locator('.signature-arch-visual-section').filter({ hasText: 'Visuel lumineux façade' }).locator('.image-framing-controls');
   await archFraming.locator('summary').click();
   assert.equal(await archFraming.getByRole('radio', { name: 'Manuel', exact: true }).isChecked(), true);
-  await archFraming.getByText('Cover', { exact: true }).click();
+  await archFraming.getByText('Remplir le cadre', { exact: true }).click();
   await page.waitForFunction(() => window.savedScene.items[0].options.textureSlotValues['signature-arch-led-5'].imageFit === 'cover');
   assert.equal(await page.evaluate(() => window.savedScene.options.wallCovers.back.imageFit), 'fill');
   await archFraming.getByText('Manuel', { exact: true }).click();

@@ -1,3 +1,5 @@
+import { standWallThickness } from './standFloorGeometry.js';
+
 const text = item => `${item?.label || ''} ${item?.type || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 export function signatureArchVariant(item = {}) {
   const label = text(item);
@@ -47,6 +49,23 @@ export function signatureArchMinimumDepth(size = 2) {
   return Number(size) === 3 ? 3.45 : 2.45;
 }
 
+export function signatureArchRequiredDepth(item = {}) {
+  const { size } = signatureArchVariant(item);
+  if (!isSignatureLedArch(item)) return signatureArchMinimumDepth(size);
+  const modelDepth = Number(item?.dimensions?.size?.[2] || item?.modelSize?.[2] || size + .57);
+  return Math.round((modelDepth + standWallThickness) * 1000) / 1000;
+}
+
 export function signatureArchFitsDepth(item = {}, standDepth = Infinity) {
-  return Number(standDepth) >= signatureArchMinimumDepth(signatureArchVariant(item).size);
+  return Number(standDepth) >= signatureArchRequiredDepth(item);
+}
+
+export function signatureLedArchDragPoint(ray, pivot, grabY, grabZ) {
+  if (!ray) return null;
+  const { origin, direction } = ray;
+  // Use the nearest point to the horizontal placement axis, not a shallow floor ray.
+  const crossAxis = direction.y ** 2 + direction.z ** 2;
+  if (crossAxis < .01) return null;
+  const distance = ((grabY - origin.y) * direction.y + (grabZ - origin.z) * direction.z) / crossAxis;
+  return distance >= 0 ? { x: origin.x + distance * direction.x - pivot[0], z: grabZ - pivot[2] } : null;
 }

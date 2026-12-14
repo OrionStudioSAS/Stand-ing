@@ -180,6 +180,7 @@ test('catalogue screens and spot lenses stay lit independently of the studio wit
     ['Caisson Numérique LED', 'LED_5500k_4'], ['Mur LED Horizontal', 'LED_5500k_14'],
     ['Mur LED Signature 2m + Spot 210', 'LED_5500k_15'], ['Arche Signature 2m + Spot 210', 'LED_5500k_11'],
     ['Totem Lumineux Recto Verso', 'LED_5500k_1'], ['Tête de cloison Signature', 'LED_5500k#4'],
+    ['Enseigne haute héxagonale', '_55'],
   ]) {
     const face = new MeshStandardMaterial({ name, map: photo });
     assert.equal(api.applyPoweredSurfaceMaterial(face, { label }).map, photo, label);
@@ -191,6 +192,17 @@ test('catalogue screens and spot lenses stay lit independently of the studio wit
   assert.equal(api.applyPoweredSurfaceMaterial(printed, { label: 'Tête de cloison SIAE' }), printed);
   assert.equal(api.applyPoweredSurfaceMaterial(disabledArchFace, { label: 'Mur LED Signature 2m + Spot 210' }), disabledArchFace);
   assert.equal(api.applyPoweredSurfaceMaterial(rearArchVisual, { label: 'Arche Signature 2m + Spot 210' }), rearArchVisual);
+  const hexSign = { type: 'asset-enseigne-haute-hexagonale-smcl-1500x1300mm-ht-mqqg851n' };
+  const blankHexFace = new MeshPhongMaterial({ name: '_55.001', color: '#b2a08a', side: DoubleSide });
+  const hexFace = api.applyPoweredSurfaceMaterial(blankHexFace, hexSign);
+  assert.ok(hexFace.isMeshBasicMaterial);
+  assert.equal(hexFace.side, DoubleSide);
+  assert.equal(hexFace.color.getHexString(), 'ffffff');
+  for (const name of ['_auto_5', 'M07_Charcoal_Gleam', 'Alu_tridi']) {
+    const hardware = new MeshPhongMaterial({ name, map: photo });
+    assert.equal(api.applyPoweredSurfaceMaterial(hardware, hexSign), hardware);
+  }
+  assert.equal(api.applyPoweredSurfaceMaterial(blankHexFace, { label: 'Enseigne haute 2 m' }), blankHexFace);
 
   const lens = new MeshPhongMaterial({ name: 'LED_5500k_1' });
   for (const item of [{ label: 'Rail LED 2 Spots' }, { label: 'Rail LED 3 Spots' }, { label: 'Spot LED Blanc 30W', dimensions: { isLedSpotOption: true } }]) {
