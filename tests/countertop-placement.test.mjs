@@ -18,6 +18,7 @@ function placementContext() {
     isWallItem: () => false,
     isCeilingMountedItem: () => false,
     isWallTopSnapItem: () => false,
+    isAutomaticReserveItem: () => false,
     collidesWithReserveProtectedArea: () => false,
     collidesWithPartitionHeads: () => false,
     itemCollisionEnabled: () => true,
@@ -33,7 +34,7 @@ function placementContext() {
     itemPlacementBounds: (item) => context.itemGroupBounds(item),
   });
   for (const name of [
-    'normalizedItemText', 'rotatePoint', 'isCountertopAccessory', 'isStorageCabinetSceneItem', 'canSupportCountertopAccessory',
+    'normalizedItemText', 'rotatePoint', 'isHorizontalLedWall', 'isReserveSceneItem', 'isCountertopAccessory', 'isStorageCabinetSceneItem', 'canSupportCountertopAccessory',
     'accessoryFitsSurface', 'detachCountertopAccessory', 'floorItemBaseY',
     'placeCountertopAccessory', 'resolveSurfaceAttachments', 'itemHardCollisionBox',
     'itemCollisionBox', 'boxesOverlap', 'collidesWithScene', 'isSameSceneTransform',

@@ -1717,7 +1717,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     [layout, width, depth, manualVisibleItems, automaticReserveItems, automaticPartitionHeadItems],
   );
   const sceneItems = useMemo(() => resolveSpotWallAttachments(
-    applyElectricalClearance([...manualHydratedItems, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems, ...(siaeViscom && siaeViscomEnabled ? [siaeViscom] : [])], width, depth, layout),
+    resolveHorizontalLedWallPlacements(applyElectricalClearance([...manualHydratedItems, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems, ...(siaeViscom && siaeViscomEnabled ? [siaeViscom] : [])], width, depth, layout), width, depth, layout),
     width, depth, layout,
     { isIgnored: (item) => isHiddenIncludedCounterItem(item) || prestigeBaseHidden(item) || (isSignatureStand && isSignatureArchItem(item) && !signatureArchFitsDepth(item, depth)) },
   ), [manualHydratedItems, automaticReserveItems, automaticMeterCoverItems, automaticPartitionHeadItems, automaticLedItems, automaticSpotItems, siaeViscom, siaeViscomEnabled, width, depth, layout, prestigeArchEnabled, prestigeSignageEnabled, isPrestigeStand, isSignatureStand]);
@@ -2250,7 +2250,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     const autoReserveItem = sceneItems.find((item) => item.id === id && isAutomaticReserveItem(item));
     if (autoReserveItem) {
       const editableItem = automaticReserveBackWallCandidate(autoReserveItem, patch, width, depth, layout);
-      const blockers = [...manualHydratedItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems].filter((item) => item.id !== id);
+      const blockers = visibleSceneItems.filter((item) => item.id !== id);
       if (collidesWithScene(editableItem, blockers, id, width, depth)) return;
       if (isSameSceneTransform(autoReserveItem, editableItem)) return;
       setReserveItemOverrides((current) => ({
@@ -13895,7 +13895,8 @@ function PresetSceneEditor({ salon, offer, preset, assets, initialDraft, onDraft
     const automaticSpots = hasAutoSpotsRule(autoSpotsRule)
       ? makeAutomaticSpotItems(autoSpotsRule, availableCatalog, width, depth, layout, [...presetItems, ...automaticReserves])
         .map((item) => applyLedRailOverride(item, ledRailOverrides, width, depth, layout)) : [];
-    return resolveSpotWallAttachments(applyElectricalClearance(resolveSurfaceAttachments([...presetItems, ...automaticReserves, ...automaticMeterCovers, ...automaticHeads, ...automaticSpots]), width, depth, layout), width, depth, layout);
+    const placed = applyElectricalClearance(resolveSurfaceAttachments([...presetItems, ...automaticReserves, ...automaticMeterCovers, ...automaticHeads, ...automaticSpots]), width, depth, layout);
+    return resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(placed, width, depth, layout), width, depth, layout);
   }, [presetItems, width, depth, layout, reserveRules, partitionHeadRules, autoSpotsRule, availableCatalog, packReserveBands, offer?.name, reserveItemOverrides, ledRailOverrides, isSignaturePack, presetMeterCoverType]);
   const presetTextureLoad = useSceneTexturePreload(previewItems, [
     selectedCarpetColor.image,
@@ -18150,7 +18151,7 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
       : makeAutomaticLedRailItems(ledEntries, width, depth, layout, ledSpotCountForArea(area), options.ledRailPlan)
         .map((item) => applyLedRailOverride(item, options.ledRailOverrides || {}, width, depth, layout));
   const prestigeStand = isPrestigeScene(scene);
-  return resolveTechnicalWallSurfaces(resolveSpotWallAttachments(applyElectricalClearance([
+  return resolveTechnicalWallSurfaces(resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(applyElectricalClearance([
     ...manualItems,
     ...automaticReserveItems,
     ...automaticMeterCoverItems,
@@ -18158,7 +18159,7 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
       .map((item) => applyPartitionHeadVisualOptions(item, options.partitionHeadVisuals || {})),
     ...ledItems,
     ...(siaeViscom ? [siaeViscom] : []),
-  ], width, depth, layout), width, depth, layout, {
+  ], width, depth, layout), width, depth, layout), width, depth, layout, {
     isIgnored: (item) => isHiddenPrestigeBaseItem(item, { isPrestigeStand: prestigeStand }),
   }));
 }
@@ -22167,6 +22168,10 @@ function isWallItem(item) {
   return isWallItemType(item?.type) || Boolean(item?.wall && item?.isWallItem);
 }
 
+function isHorizontalLedWall(item) {
+  return /\bmur[\s_-]+led[\s_-]+horizontal\b/.test(normalizedItemText(item));
+}
+
 function isPosterItem(item = {}) {
   return item?.type === 'poster';
 }
@@ -22653,8 +22658,10 @@ function closestPlacementInRegions(item, regions) {
     .sort((a, b) => a.distance - b.distance)[0];
 }
 
-function wallItemAxisRange(item, wall, width, depth) {
-  const limits = wallAxisLimits(wall, width, depth);
+function wallItemAxisRange(item, wall, width, depth, layout = 'back') {
+  const floor = isHorizontalLedWall(item) ? standFloorBounds(width, depth, layout) : null;
+  const limits = floor ? (wall === 'back' ? { min: floor.minX, max: floor.maxX } : { min: floor.minZ, max: floor.maxZ })
+    : wallAxisLimits(wall, width, depth);
   const bounds = wallItemAxisBounds(item, wall);
   const sideMargin = isPartitionHeadItem(item) && !isSignaturePartitionHeadItem(item) && !isSmclPartitionHeadItem(item)
     && !siaePartitionHeadPlacementBounds(item) && wall !== 'back' ? partitionHeadEdgeInset : 0;
@@ -22713,7 +22720,7 @@ function wallDragPatch(point, dragged, items, width, depth, layout) {
     return closest ? spotTargetPatch(closest.target, closest.axis) : {};
   }
   const fixedY = isTelevisionItem(dragged) ? { y: screenCenterHeight } : {};
-  const objectWall = objectWallFromDrag(point, items, dragged);
+  const objectWall = isHorizontalLedWall(dragged) ? null : objectWallFromDrag(point, items, dragged);
   if (objectWall) {
     return {
       wall: objectWall.surface.id,
@@ -23193,7 +23200,7 @@ function constrainItem(item, width, depth, layout, carpetFootprintEnabled = true
     if (isLockedPlacementRule(item.placementRule)) {
       return applyWallPlacementRule({ ...item, wall }, width, depth, layout);
     }
-    const range = wallItemAxisRange(item, wall, width, depth);
+    const range = wallItemAxisRange(item, wall, width, depth, layout);
     const axis = clamp(snapWallAxis(item.x, item), range.min, range.max);
     return { ...item, wall, x: axis, y: wallItemCenterY(item), z: wall === 'back' ? -depth / 2 + wallThickness : axis };
   }
@@ -23381,7 +23388,7 @@ function placeWallItemInFreeSpot(item, items, width, depth, layout) {
   const candidates = [];
 
   orderedWalls.forEach((wall, wallIndex) => {
-    const range = wallItemAxisRange(item, wall, width, depth);
+    const range = wallItemAxisRange(item, wall, width, depth, layout);
     for (let axis = range.min; axis <= range.max + 0.001; axis += wallItemSnapForItem(item)) {
       candidates.push({
         wall,
@@ -23400,6 +23407,18 @@ function placeWallItemInFreeSpot(item, items, width, depth, layout) {
 }
 
 function collidesWithScene(candidate, items, ignoreId = null, width = 0, depth = 0) {
+  if (width > 0 && depth > 0 && isWallItem(candidate) && isHorizontalLedWall(candidate)) {
+    if (isObjectWallId(candidate.wall)) return true;
+    const box = horizontalLedWallFootprint(candidate, width, depth);
+    if (box.minX < -width / 2 - .001 || box.maxX > width / 2 + .001
+      || box.minZ < -depth / 2 - .001 || box.maxZ > depth / 2 + .001
+      || items.some(item => item && item.id !== ignoreId && isReserveSceneItem(item) && boxesOverlap(box, reserveWallCoverBounds(item)))) return true;
+  }
+  if (width > 0 && depth > 0 && isReserveSceneItem(candidate)) {
+    const box = reserveWallCoverBounds(candidate);
+    if (items.some(item => item && item.id !== ignoreId && isWallItem(item) && isHorizontalLedWall(item)
+      && !isObjectWallId(item.wall) && boxesOverlap(box, horizontalLedWallFootprint(item, width, depth)))) return true;
+  }
   if (collidesWithPartitionHeads(candidate, items, ignoreId, width, depth)) return true;
   if (!isWallItem(candidate) && !isCeilingMountedItem(candidate) && collidesWithReserveProtectedArea(candidate, items, ignoreId)) return true;
   if (!itemCollisionEnabled(candidate)) return false;
@@ -23415,6 +23434,25 @@ function collidesWithScene(candidate, items, ignoreId = null, width = 0, depth =
     const itemBox = itemCollisionBox(item);
     return itemBox ? boxesOverlap(candidateBox, itemBox) : false;
   });
+}
+
+function horizontalLedWallFootprint(item, width, depth) {
+  const [x, , z] = screenWorldPosition(item, width, depth);
+  return itemHardCollisionBox({ ...item, isWallItem: false, x, z, rotation: -wallMountedItemRotation(item) * 180 / Math.PI }, 0);
+}
+
+function resolveHorizontalLedWallPlacements(items, width, depth, layout) {
+  const placed = [...items];
+  for (const [index, item] of items.entries()) {
+    if (!isWallItem(item) || !isHorizontalLedWall(item)) continue;
+    const fromObject = isObjectWallId(item.wall);
+    const [x] = fromObject ? screenWorldPosition(item, width, depth, items) : [item.x];
+    const base = fromObject ? { ...item, wall: 'back', wallSide: null, wallSurface: null, x } : item;
+    const candidate = constrainItem(base, width, depth, layout);
+    // Keep an unplaceable saved item editable rather than silently deleting it.
+    placed[index] = placeWallItemInFreeSpot(candidate, placed, width, depth, layout) || candidate;
+  }
+  return placed;
 }
 
 function collidesWithPartitionHeads(candidate, items = [], ignoreId = null, width = 0, depth = 0) {

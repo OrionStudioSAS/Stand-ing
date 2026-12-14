@@ -45,7 +45,7 @@ function collisionContext() {
     hasOwn: (object, key) => Object.hasOwn(object, key),
   });
   for (const name of [
-    'normalizedItemText', 'isPartitionHeadItem', 'isAutomaticPartitionHeadItem',
+    'normalizedItemText', 'isHorizontalLedWall', 'isPartitionHeadItem', 'isAutomaticPartitionHeadItem',
     'isSmclPartitionHeadItem', 'smclPartitionHeadSide', 'isSignaturePartitionHeadItem',
     'isAutomaticReserveItem', 'isReserveSceneItem', 'isPrestigeArchItem', 'isSignatureArchItem',
     'isWallItemType', 'isWallItem', 'normalizeModelSize', 'itemDefaultSize',
@@ -58,8 +58,8 @@ function collisionContext() {
     'wallCoverPartitionHeadBlocker', 'wallMountedBlocker',
     'wallItemAxisRange', 'smclPartitionHeadWallAxis', 'applyWallPlacementRule',
     'partitionHeadModelBounds', 'partitionHeadPhysicalBox', 'partitionHeadBatPictoFrame', 'technicalPartitionHeadPose', 'collidesWithPartitionHeads',
-    'collidesWithScene', 'signatureArchWallX', 'signatureArchBackWallZ',
-    'placeSignatureArchAgainstBackWall', 'isTransformPatch',
+    'collidesWithScene', 'horizontalLedWallFootprint', 'isObjectWallId', 'signatureArchWallX', 'signatureArchBackWallZ',
+    'placeSignatureArchAgainstBackWall', 'isTransformPatch', 'standFloorBounds',
     'sideWallLength', 'sideWallStartZ', 'sideWallEndZ', 'sideWallCenterZ', 'wallAxisLimits',
     'freeWallIntervals', 'wallCoverSurfaceOptions', 'wallCoverDisplaySegments', 'wallCoverDisplayIntervals',
     'wallCoverDisplayBlockers', 'wallCoverSegmentFromInterval', 'wallCoverSegmentId',
@@ -413,6 +413,33 @@ test('Signature arch variant placement finds the nearest clear back-wall positio
   assert.ok(Math.abs(clamped.x - 1.39) < 1e-9);
 });
 
+test('horizontal LED walls cannot mount on reserve partitions, clip stand edges or overlap a reserve', () => {
+  const context = collisionContext();
+  Object.assign(context, {
+    isTelevisionItem: () => false, isSpotWallItem: () => false, isWallTopSnapItem: () => false, isLedRailEntry: () => false,
+    isLockedPlacementRule: () => false, applyPlacementRule: (item) => item, floorItemBaseY: () => 0,
+    wallItemSnapForItem: () => .1, wallFromDrag: () => 'back',
+    objectWallFromDrag: () => { throw new Error('The horizontal LED wall must not snap to object walls'); },
+  });
+  for (const name of ['wallDragPatch', 'constrainItem', 'placeWallItemInFreeSpot', 'collidesWithWallItems', 'shouldIgnoreWallCollision', 'floorItemWallCollisionBox', 'wallBoxesOverlap', 'resolveHorizontalLedWallPlacements']) loadFunction(name, context);
+  const led = {
+    id: 'horizontal', type: 'asset-mur-led-horizontal-mvghovis', label: 'Mur LED Horizontal',
+    isWallItem: true, wall: 'back', x: -1.7, modelUrl: '/mur-led-horizontal.glb', modelSize: [2.59, 2.5, .2],
+  };
+  const room = { id: 'reserve-led', label: 'Réserve', x: -2.35, z: -1.4, modelSize: [1.18, 2.5, 1.06] };
+  const invalid = { ...led, wall: 'object-wall:reserve-led:front' };
+  assert.equal(context.wallDragPatch({ x: -2, z: -1 }, led, [room, led], 6, 4, 'u').wall, 'back');
+  assert.equal(context.collidesWithScene(invalid, [room], led.id, 6, 4), true);
+  assert.equal(context.collidesWithScene(led, [room], led.id, 6, 4), true);
+  assert.equal(context.collidesWithScene(room, [led], room.id, 6, 4), true);
+  assert.equal(context.collidesWithScene({ ...led, wall: 'left', x: 1.4 }, [], led.id, 6, 4), true);
+  const [, repaired] = context.resolveHorizontalLedWallPlacements([room, invalid], 6, 4, 'u');
+  assert.equal(repaired.wall, 'back');
+  assert.equal(context.collidesWithScene(repaired, [room], led.id, 6, 4), false);
+  const edge = context.constrainItem({ ...led, x: -10 }, 6, 4, 'u');
+  assert.ok(Math.abs(context.horizontalLedWallFootprint(edge, 6, 4).minX + 2.94) < 1e-9);
+});
+
 test('Manual reserve movement uses the new collision guard and retains its position on failure', () => {
   const context = collisionContext();
   Object.assign(context, {
@@ -433,7 +460,7 @@ test('Automatic back-wall reserves cannot be moved into a full head', () => {
   const automaticReserve = { ...reserve, autoReserve: true, x: 0 };
   let overrides = {};
   Object.assign(context, {
-    sceneItems: [automaticReserve, head], manualHydratedItems: [], automaticPartitionHeadItems: [head],
+    sceneItems: [automaticReserve, head], visibleSceneItems: [automaticReserve, head], manualHydratedItems: [], automaticPartitionHeadItems: [head],
     automaticLedItems: [], automaticSpotItems: [], isAutomaticLedRailItem: () => false,
     width: 4, depth: 4, layout: 'back', genericCarpetFootprintEnabled: false,
     readOnly: false, effectiveAdminViewer: false, isSignatureStand: false,

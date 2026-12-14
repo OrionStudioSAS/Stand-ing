@@ -65,7 +65,7 @@ function surfaceContext() {
     'normalizedItemText', 'isReserveDoorChild', 'rotatePoint', 'wallSurfaceCandidate', 'isObjectWallSurfaceCandidate',
     'objectWallSurfaces', 'groupObjectWallSurfaces', 'alignDoorSurfaces', 'mergeObjectWallSurfaces',
     'isProtectedBoundarySurface', 'protectedObjectOutsideSide', 'safeObjectWallSide',
-    'serializeObjectWallSurface', 'objectWallFromDrag', 'wallDragPatch', 'isSpotWallItem', 'spotPlacementTargetsForItem',
+    'serializeObjectWallSurface', 'objectWallFromDrag', 'wallDragPatch', 'isHorizontalLedWall', 'isSpotWallItem', 'spotPlacementTargetsForItem',
     'pickLedRailOverride', 'applyLedRailOverride',
   ]) loadFunction(name, context);
   return context;

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8');
 const functions = [
   'isSpotWallItem', 'spotPlacementTargetsForItem', 'resolveSpotWallAttachments',
-  'wallDragPatch', 'wallDragPointFromRay', 'applyDragPointerOffset',
+  'wallDragPatch', 'wallDragPointFromRay', 'applyDragPointerOffset', 'isHorizontalLedWall',
   'rotatePoint', 'wallSurfaceCandidate', 'isObjectWallSurfaceCandidate',
   'objectWallSurfaces', 'groupObjectWallSurfaces', 'mergeObjectWallSurfaces',
   'isProtectedBoundarySurface', 'protectedObjectOutsideSide', 'safeObjectWallSide',

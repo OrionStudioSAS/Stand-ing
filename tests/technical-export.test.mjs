@@ -753,6 +753,7 @@ test('the BAT uses the moved reserve and refreshes the TV surface from its curre
   const { api } = runtime();
   api.sceneLightingOptions = sceneLightingOptions;
   api.resolveSpotWallAttachments = (items) => items;
+  api.resolveHorizontalLedWallPlacements = (items) => items;
   const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   for (const name of ['sceneAllAdminItems', 'resolveTechnicalWallSurfaces', 'isObjectWallId', 'serializeObjectWallSurface', 'safeObjectWallSide', 'protectedObjectOutsideSide']) {
     const start = appSource.indexOf(`function ${name}(`);
