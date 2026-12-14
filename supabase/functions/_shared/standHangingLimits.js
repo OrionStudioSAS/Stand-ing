@@ -1,5 +1,10 @@
 export const defaultCeilingHeightM = 5.25;
 
+export function hangingSignPlacementBlocked(limits = {}) {
+  const status = String(limits?.slingStatus ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
+  return status === 'PAS POSSIBLE' || status === 'ATT';
+}
+
 export function parseHeightMeters(value) {
   const match = String(value ?? '').trim().match(/^(\d+(?:[.,]\d+)?)\s*m?$/i);
   const meters = Number(match?.[1]?.replace(',', '.'));

@@ -190,6 +190,7 @@ export const englishUi = {
   'Podium en mélaminé.': 'Melamine plinth.', 'Tireuse à bière et frigo non inclus': 'Beer dispenser and fridge not included',
   'Structure tridi de 3 ml': '3 linear metre truss structure', '4 projecteurs LED 200W': '4 200W LED floodlights',
   '2 points d’élingues inclus': '2 rigging points included', 'Alimentation électrique incluse': 'Power supply included',
+  'Impossible de poser une enseigne haute sur votre scène.': 'A hanging sign cannot be installed on your stand.',
   '650 € HT de frais de vérification OBLIGATOIRES inclus par structure (pour garantir la conformité et la sécurité).': 'Mandatory inspection fee of €650 excl. VAT included per structure (to ensure compliance and safety).',
   'Avec signa': 'With graphics', 'Couleurs': 'Colours', 'Dossesttes': 'Coffee pods', 'Dosettes': 'Coffee pods',
   'Image personnalisable': 'Custom artwork', 'Images personnalisable': 'Custom artwork', 'Inclinaison': 'Tilt',

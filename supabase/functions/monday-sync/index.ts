@@ -862,6 +862,7 @@ async function previewMondaySync(supabase: any, token: string, boardId?: string)
       configurable: readColumn(item, resolved.create_column_id),
       firstSend: readColumn(item, resolved.status_column_id),
       layout: readMondayLayoutValue(item, resolved),
+      productionSettings: mondayStandProductionPatch(item, resolved, { status: "existing" }),
       canCreate: isConfigurableYes(readColumn(item, resolved.create_column_id)) && Boolean(normalizeMondayLayoutStrict(readMondayLayoutValue(item, resolved))),
     })) });
   }

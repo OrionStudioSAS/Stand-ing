@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { clampHangingSignBottom, effectiveHangingLimit, hangingSignBodyHeight, parseHeightMeters } from '../supabase/functions/_shared/standHangingLimits.js';
+import { clampHangingSignBottom, effectiveHangingLimit, hangingSignBodyHeight, hangingSignPlacementBlocked, parseHeightMeters } from '../supabase/functions/_shared/standHangingLimits.js';
+
+test('only ATT and PAS POSSIBLE block adding a hanging sign', () => {
+  for (const slingStatus of ['ATT', ' att ', 'Pas  possible']) assert.equal(hangingSignPlacementBlocked({ slingStatus }), true);
+  for (const slingStatus of ['AUTRE', 'PAS BESOIN', '4,25 m', '5,25 m', '', null]) assert.equal(hangingSignPlacementBlocked({ slingStatus }), false);
+  assert.equal(hangingSignPlacementBlocked(), false);
+});
 
 test('ceiling and sling heights use metres, respect the lower value and default to 5.25', () => {
   for (const value of ['4,25 m', '4.25', 4.25]) assert.equal(parseHeightMeters(value), 4.25);

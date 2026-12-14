@@ -45,7 +45,7 @@ import { studioWhiteFinishMaterial } from './importedWhiteFinish.js';
 import { isScreenVideoItem, isScreenVideoMaterial, screenVideoTexture } from './screenVideo.js';
 import { addPartitionHeadGlow } from './partitionHeadGlow.js';
 import SceneAssembly, { SceneFirstFrame, SceneOpeningOrbit, useSceneDepartures } from './SceneAssembly.jsx';
-import { clampHangingSignBottom, effectiveHangingLimit, hangingSignBodyHeight } from '../supabase/functions/_shared/standHangingLimits.js';
+import { clampHangingSignBottom, effectiveHangingLimit, hangingSignBodyHeight, hangingSignPlacementBlocked } from '../supabase/functions/_shared/standHangingLimits.js';
 import { normalizePartitionHeadVisuals, partitionHeadUsesDifferentVisuals, patchPartitionHeadVisuals, withPartitionHeadVisualMode } from './partitionHeadVisuals.js';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import {
@@ -2465,8 +2465,14 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     if (!side || readOnly) return;
     setPartitionHeadVisuals((current) => patchPartitionHeadVisuals(current, side, patch));
   };
+  const blockHighSignPlacement = (entry) => {
+    if (!isHighSignageVisualItem(entry) || !hangingSignPlacementBlocked(initialScene.source_payload?.hanging_limits)) return false;
+    showPlacementMessage('Impossible de poser une enseigne haute sur votre scène.');
+    return true;
+  };
+
   const openAddItemConfigurator = (entry) => {
-    if (readOnly) return;
+    if (readOnly || blockHighSignPlacement(entry)) return;
     if (entryNeedsConfigurator(entry)) {
       setItemConfigModal({ mode: 'add', entry });
     } else {
@@ -2540,6 +2546,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   };
 
   const replaceItemWithEntry = (item, entry, options = {}) => {
+    if (!isHighSignageVisualItem(item) && blockHighSignPlacement(entry)) return;
     if (isSignatureStand && isSignatureArchItem(entry) && !signatureArchFitsDepth(entry, depth)) return;
     let failedPlacement = false;
     setItems((current) => {
@@ -2702,7 +2709,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   };
 
   const addItem = (entry, options = {}, quantity = 1) => {
-    if (readOnly) return;
+    if (readOnly || blockHighSignPlacement(entry)) return;
     if (addRailsToLedPlan(entry, quantity)) return;
     if (isSignatureStand && isSignatureArchItem(entry) && !signatureArchFitsDepth(entry, depth)) {
       showPlacementMessage(`Cette arche nécessite au moins ${signatureArchMinimumDepth(signatureArchVariant(entry).size).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur.`);
@@ -2910,6 +2917,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
 
   const setPrestigeSignagePresence = (enabled) => {
     if (readOnly || !isPrestigeStand) return;
+    if (enabled && blockHighSignPlacement({ label: 'Enseigne haute' })) return;
     if (!enabled) {
       setPrestigeSignageEnabled(false);
       const ids = new Set(includedPrestigeSignageItems.map((item) => item.id));
