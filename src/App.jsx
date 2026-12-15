@@ -1779,6 +1779,17 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       || defaultColorFromPalette(footprintPalette)
       || footprintPalette[0];
   }, [signatureArchItem, selectedCarpetFootprintColor, footprintPalette]);
+  const initializedSignatureArch = useRef(false);
+  useEffect(() => {
+    if (readOnly || !objectBankLoaded || initializedSignatureArch.current || !isSignatureStand) return;
+    const placed = initialSignatureArchPlacement(initialScene, manualHydratedItems, signatureArchEntries,
+      width, depth, layout, [...automaticReserveItems, ...automaticPartitionHeadItems, ...automaticMeterCoverItems],
+      signatureArchColorOptions(selectedCarpetFootprintColor));
+    if (!placed) return;
+    initializedSignatureArch.current = true;
+    setItems((current) => current.some(isSignatureArchItem) ? current : [...current, placed]);
+  }, [initialScene, isSignatureStand, readOnly, objectBankLoaded, manualHydratedItems, signatureArchEntries,
+    width, depth, layout, automaticReserveItems, automaticPartitionHeadItems, automaticMeterCoverItems, selectedCarpetFootprintColor]);
   const includedCounterItems = useMemo(() => sceneItems.filter((item) => isWoodReceptionDeskItem(item) && isIncludedSceneItem(item)), [sceneItems]);
   const includedPrestigeArchItems = useMemo(() => sceneItems.filter((item) => isPrestigeArchControlItem(item, isPrestigeStand)), [sceneItems, isPrestigeStand]);
   const includedPrestigeSignageItems = useMemo(() => sceneItems.filter((item) => isPrestigeHighSignControlItem(item, isPrestigeStand)), [sceneItems, isPrestigeStand]);
@@ -1965,7 +1976,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       ledRailMode: 'auto',
       autoSpotsRule: autoSpotsBaseRule,
       ...(isSignatureStand ? { signatureLightingVersion: 1 } : {}),
-      ...(initialOptions.signaturePresetArchInitialized ? { signaturePresetArchInitialized: true } : {}),
+      ...(initialOptions.signaturePresetArchInitialized || initializedSignatureArch.current ? { signaturePresetArchInitialized: true } : {}),
       ledSpotCount,
       ledIncludedSpotCount: ledSpotCapacity,
       ledRailOverrides,
@@ -5214,7 +5225,7 @@ function SignatureArchOptionCard({ standDepth = Infinity, standArea = 0, items =
               {[2, 3].map((size) => {
                 const entry = signatureArchChoice(entries, size, selectedVariant.lighting, ledWall);
                 const unavailable = !entry || !signatureArchFitsDepth(entry, standDepth);
-                const active = !unavailable && selectedVariant.size === size;
+                const active = Boolean(selectedItem) && !unavailable && selectedVariant.size === size;
                 return <button key={size} type="button" className={unavailable ? 'unavailable' : active ? 'active' : ''}
                   aria-pressed={active} title={tr(unavailable ? (!entry ? 'Cette variante n’est pas configurée pour ce pack' : `Disponible à partir de ${signatureArchRequiredDepth(entry).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur`) : undefined)} disabled={busy || unavailable} onClick={() => onVariantChange?.(entry)}>
                   <strong>{tr(size)} m</strong><small className={`arch-badge${unavailable ? ' unavailable' : size === 2 ? ' included' : ''}`}>{unavailable ? <><Ban size={10} /> {tr("Non disponible")}</> : size === 2 ? 'Inclus' : '+ 249 €'}</small>
@@ -8379,6 +8390,19 @@ function resolveSignatureLedArchPlacements(items, width, depth) {
   });
 }
 
+function initialSignatureArchPlacement(scene, items, entries, width, depth, layout, blockers, colors = {}) {
+  const options = { ...scene.source_payload?.options, ...scene.options };
+  if ((!scene.base_preset_id && !scene.monday_item_id) || !['not_started', 'draft'].includes(scene.client_status)
+    || scene.source_payload?.exhibitor_view_only) return null;
+  if (options.signaturePresetArchInitialized || items.some(isSignatureArchItem)) return null;
+  // If the generated scene has no preset row, create the same standard arch as the step-2 control.
+  const entry = signatureArchChoice(entries, 2, 'spot') || signatureArchChoice(entries, 2, 'suspension');
+  if (!entry || !signatureArchFitsDepth(entry, depth)) return null;
+  const item = { ...makeItem(entry.type, width, depth, layout, entry), id: 'signature-initial-arch', included: true, priceMode: 'included' };
+  return placeSignatureArchAgainstBackWall({ ...item, options: { ...colors, signatureBaseKey: 'arche' } },
+    [...items, ...blockers], width, depth);
+}
+
 function itemTextureSlots(item = {}) {
   const configuredSlots = normalizeTextureSlots(item?.dimensions?.textureSlots);
   if (isSignatureArchItem(item)) return [...signatureArchVisualSlots, ...configuredSlots].filter((slot) => !isSignatureLedArch(item) || slot.id !== 'signature-arch-led-5');
@@ -8419,7 +8443,7 @@ function isIncludedPrestigeHighSignItem(item = {}) {
 }
 
 function isPrestigeArchControlItem(item = {}, isPrestigeStand = false) {
-  if (!isPrestigeArchItem(item)) return false;
+  if (!isPrestigeArchItem(item) || isSignatureArchItem(item)) return false;
   if (item?.options?.prestigeBaseKey === 'arche') return true;
   return isIncludedSceneItem(item) || Boolean(isPrestigeStand);
 }
@@ -18173,7 +18197,7 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
       : makeAutomaticLedRailItems(ledEntries, width, depth, layout, ledSpotCountForArea(area), options.ledRailPlan)
         .map((item) => applyLedRailOverride(item, options.ledRailOverrides || {}, width, depth, layout));
   const prestigeStand = isPrestigeScene(scene);
-  return resolveTechnicalWallSurfaces(resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(resolveSignatureLedArchPlacements(applyElectricalClearance([
+  const generatedItems = [
     ...manualItems,
     ...automaticReserveItems,
     ...automaticMeterCoverItems,
@@ -18181,7 +18205,11 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
       .map((item) => applyPartitionHeadVisualOptions(item, options.partitionHeadVisuals || {})),
     ...ledItems,
     ...(siaeViscom ? [siaeViscom] : []),
-  ], width, depth, layout), width, depth), width, depth, layout), width, depth, layout, {
+  ];
+  const draftArch = isSignatureScene(scene) && initialSignatureArchPlacement(scene, generatedItems,
+    signatureArchCatalogEntries(catalogEntries), width, depth, layout, []);
+  const plannedItems = draftArch ? [...generatedItems, draftArch] : generatedItems;
+  return resolveTechnicalWallSurfaces(resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(resolveSignatureLedArchPlacements(applyElectricalClearance(plannedItems, width, depth, layout), width, depth), width, depth, layout), width, depth, layout, {
     isIgnored: (item) => isHiddenPrestigeBaseItem(item, { isPrestigeStand: prestigeStand }),
   }));
 }
