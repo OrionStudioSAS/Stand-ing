@@ -20,6 +20,16 @@ assets.push({
   type: archType, label: 'Arche Signature 2m + Spot 210', is_active: true,
   model_url: '/__lighting-rail.glb', dimensions: { size: [1.1, 3.64, 2.52], packs: ['Signature'] },
 });
+const furniture = [
+  { type: 'placement-counter', label: "Comptoir d'accueil", size: [1.1, 1, .6] },
+  { type: 'placement-chair', label: 'Chaise', size: [.45, .8, .45] },
+];
+assets.push(...furniture.map(({ type, label, size }) => ({ type, label, is_active: true,
+  model_url: '/__lighting-rail.glb', dimensions: { size, sizeSource: 'manual', packs: ['Équipé'] } })));
+const compressedScene = { id: 'compressed-placement', offer: 'Équipé', client_status: 'draft', dimensions: { width: 3, depth: 2 },
+  layout: 'back', source_payload: {}, options: { ledRailsEnabled: false },
+  items: furniture.map(({ type, label }, index) => ({ id: type, type, label, included: true, basePresetId: 'wider-preset',
+    presetReferenceSize: { width: 6, depth: 3 }, x: 0, z: 0, y: 0, rotation: index * 90 })) };
 const rule = { twoSpotType: 'rail-2', threeSpotType: 'rail-3' };
 const row = { id: 'signature-lighting-test', offer: 'Signature', project_name: 'Test éclairage Signature',
   client_status: 'draft', dimensions: { width: 6, depth: 3 }, layout: 'back', scene_items: [],
@@ -35,22 +45,25 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfiguratorApp, sceneAllAdminItems, assetToCatalogEntry } from '/src/__signature-lighting-app.jsx';
 import { dbSceneToScene } from '/src/data/__signature-lighting-mapping.js';
-const assets = ${JSON.stringify(assets)}, row = ${JSON.stringify(row)}, legacyEquipe = ${JSON.stringify(legacyEquipe)}, presetArch = ${JSON.stringify(presetArch)};
+const assets = ${JSON.stringify(assets)}, row = ${JSON.stringify(row)}, legacyEquipe = ${JSON.stringify(legacyEquipe)}, presetArch = ${JSON.stringify(presetArch)}, compressedScene = ${JSON.stringify(compressedScene)};
 const catalog = assets.map(asset => assetToCatalogEntry(asset, assets));
 window.lightingAdminItems = scene => sceneAllAdminItems(scene, catalog);
 window.lightingLoaded = dbSceneToScene(row);
 window.signatureWithoutArch = dbSceneToScene({ ...row, base_preset_id: 'back', layout: 'u' });
 window.signatureFromPreset = dbSceneToScene({
-  ...row, base_preset_id: 'back', stand_presets: { ...row.stand_presets, stand_preset_items: [presetArch] },
+  ...row, base_preset_id: 'back', layout: 'u', stand_presets: { ...row.stand_presets, stand_preset_items: [presetArch] },
 });
 localStorage.setItem('standing-config-intro:' + row.id, 'started');
 localStorage.setItem('standing-config-tutorial:' + row.id, 'done');
+localStorage.setItem('standing-config-intro:' + compressedScene.id, 'started');
+localStorage.setItem('standing-config-tutorial:' + compressedScene.id, 'done');
 function Test() {
   const [scene, setScene] = useState(window.lightingLoaded);
   const [revision, setRevision] = useState(0);
   return <><div style={{ position:'fixed', bottom:0, left:0, zIndex:9999 }}>
     <button onClick={() => { setScene(JSON.parse(JSON.stringify(window.savedLightingScene))); setRevision(n => n + 1); }}>Recharger test</button>
     <button onClick={() => { setScene({ ...window.lightingLoaded, options:{ledRailsEnabled:false,autoSpotsRule:null}, source_payload:row.source_payload }); setRevision(n => n + 1); }}>Ancienne scène directe</button>
+    <button onClick={() => { window.savedLightingScene = null; setScene(compressedScene); setRevision(n => n + 1); }}>Scène réduite</button>
     <button onClick={() => { setScene(window.signatureFromPreset); setRevision(n => n + 1); }}>Arche incluse du pack</button>
     <button onClick={() => { window.savedLightingScene = null; setScene(window.signatureWithoutArch); setRevision(n => n + 1); }}>Signature sans arche</button>
     <button onClick={() => { window.savedLightingScene = null; setScene(dbSceneToScene(legacyEquipe)); setRevision(n => n + 1); }}>Ancien Équipé</button>
@@ -69,7 +82,7 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
   load(id) {
     if (id === appId) return source
       .replace("createRoot(document.getElementById('root')).render(<App />);", 'export { ConfiguratorApp, sceneAllAdminItems, assetToCatalogEntry };')
-      .replace('  const estimatedTotal = scenePricing.total;', '  window.lightingState = { items: visibleSceneItems, pricing: scenePricing };\n  const estimatedTotal = scenePricing.total;')
+      .replace('  const estimatedTotal = scenePricing.total;', '  window.lightingState = { items: visibleSceneItems, pricing: scenePricing, overlaps: (a, b) => boxesOverlap(itemHardCollisionBox(a, 0), itemHardCollisionBox(b, 0)) };\n  const estimatedTotal = scenePricing.total;')
       .replace('  const [hoveredId, setHoveredId] = useState(null);', `
         useFrame(({scene}) => {
           const result = [];
@@ -144,6 +157,19 @@ try {
   assert.deepEqual(edited, { scene: ['rail-3', 'rail-2', 'rail-2'], bat: ['rail-3', 'rail-2', 'rail-2'] });
   await page.getByRole('button', { name: 'Arche incluse du pack' }).click();
   await page.waitForFunction(() => window.lightingState?.items.some(item => item.id === 'preset-included-arch' && item.included));
+  await page.getByRole('button', { name: 'Arche', exact: true }).click();
+  const wallSelector = page.locator('.signature-arch-wall-choice');
+  await wallSelector.getByRole('button', { name: 'Gauche', exact: true }).click();
+  await page.waitForFunction(() => window.savedLightingScene?.items.some(item => item.options?.signatureArchWall === 'left' && item.rotation === -90));
+  const lateral = await page.evaluate(() => ({
+    scene: window.lightingState.items.find(item => item.id === 'preset-included-arch'),
+    bat: window.lightingAdminItems(window.savedLightingScene).find(item => item.id === 'preset-included-arch'),
+  }));
+  assert.ok(Math.abs(lateral.scene.x - (-3 + .06 + 2.52 / 2)) < .001);
+  assert.equal(lateral.bat.x, lateral.scene.x);
+  assert.equal(lateral.bat.rotation, -90);
+  await wallSelector.getByRole('button', { name: 'Droite', exact: true }).click();
+  await page.waitForFunction(() => window.lightingState.items.some(item => item.options?.signatureArchWall === 'right' && item.rotation === 90));
   await page.getByRole('button', { name: 'Signature sans arche' }).click();
   await page.waitForFunction(type => window.lightingState?.items.some(item => item.type === type)
     && window.savedLightingScene?.options.signaturePresetArchInitialized, archType);
@@ -158,6 +184,13 @@ try {
   await page.getByRole('button', { name: 'Recharger test', exact: true }).click();
   await page.waitForFunction(type => window.lightingState?.items.filter(item => item.type === type
     && item.included && item.id === 'signature-initial-arch').length === 1, archType);
+  await page.getByRole('button', { name: 'Scène réduite' }).click();
+  await page.waitForFunction(() => window.savedLightingScene?.id === 'compressed-placement'
+    && window.savedLightingScene.items.every(item => item.options?.presetPositionResolved));
+  assert.equal(await page.evaluate(() => {
+    const placed = window.lightingState.items.filter(item => item.type.startsWith('placement-'));
+    return placed.length === 2 && !window.lightingState.overlaps(...placed);
+  }), true, 'An included chair is relocated away from the included counter on a smaller stand');
   assert.deepEqual(errors, []);
   console.log('Signature and Équipé lighting: step 2, real 2/3-spot rails, legacy defaults, saving, automatic Signature arch and admin/BAT parity.');
 } finally {

@@ -39,7 +39,7 @@ test('Signature reserve bands cover 14, 15, 23, 24, 35 and 36 square metres with
   const context = packContext();
   const bands = context.reserveRuleBandsForPack('Signature');
   const rules = context.normalizeReserveRules({
-    'signature-none': { includedType: 'wrong' },
+    'signature-none': { includedType: 'wrong', options: [{ type: 'optional-1m2', price: 125 }] },
     'signature-1m2': { includedType: 'reserve-1m2' },
     'signature-2m2': { includedType: 'reserve-2m2' },
     'signature-3m2': { includedType: 'reserve-3m2' },
@@ -47,6 +47,9 @@ test('Signature reserve bands cover 14, 15, 23, 24, 35 and 36 square metres with
   const at = (area) => context.activeReserveRule(rules, area, bands);
   assert.equal(at(14).includedType, '');
   assert.equal(at(14.5).includedType, '');
+  assert.equal(at(14.9995).options[0].type, 'optional-1m2');
+  assert.equal(at(14.9995).options[0].price, 125);
+  assert.equal(at(15).options.length, 0);
   assert.equal(at(15).includedType, 'reserve-1m2');
   assert.equal(at(23).includedType, 'reserve-1m2');
   assert.equal(at(24).includedType, 'reserve-2m2');

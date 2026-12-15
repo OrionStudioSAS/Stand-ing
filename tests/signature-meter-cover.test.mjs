@@ -1,3 +1,4 @@
+import { isSiaePackLabel } from '../src/siaeStandOptions.js';
 import { applyElectricalClearance } from '../src/electricalClearance.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const assets = ['Noir', 'Blanc'].map((finish) => ({ type: `cache-${finish}`, label: `Cache Compteur ${finish} 500x500x750ht`,
   modelUrl: `/${finish}.glb`, dimensions: { size: [0.53, 0.75, 0.5], packPricing: { signature: { price: 95, reference: finish } } } }));
 function runtime() {
-  const api = vm.createContext({ applyElectricalClearance,
+  const api = vm.createContext({ applyElectricalClearance, isSiaePackLabel,
     wallThickness: 0.06,
     normalizePackLabel: (label) => String(label || '').toLowerCase(),
     makeItem: (_type, _width, _depth, _layout, entry) => ({ ...entry, id: 'temporary', x: 0, z: 0 }),
@@ -16,7 +17,7 @@ function runtime() {
     normalizeVariantGroupOptions: (entries) => entries.map((entry) => ({ id: entry.type, entry, price: 95 })),
     isAutomaticReserveItem: () => false,
   });
-  for (const name of ['normalizedItemText', 'isSignaturePackLabel', 'isVariantGroupEntry', 'isIncludedSceneItem', 'isMeterCoverItem', 'signatureMeterCoverFinish',
+  for (const name of ['normalizedItemText', 'isSignaturePackLabel', 'isVariantGroupEntry', 'isIncludedSceneItem', 'isMeterCoverItem', 'signatureMeterCoverFinish', 'isReserveSceneItem', 'smallStandMeterCoverEligible', 'withoutRedundantMeterCovers',
     'signatureMeterCoverEntries', 'signatureMeterCoverConfiguratorEntry', 'makeAutomaticMeterCoverItems', 'itemConfigVariants',
     'itemSystemTransformLocked', 'canDeleteSceneItem']) {
     const start = source.indexOf(`function ${name}(`);
@@ -82,4 +83,18 @@ test('missing/inactive assets and existing manually placed meter covers are hand
   assert.equal(api.makeAutomaticMeterCoverItems('Signature', '', assets, 4, 3, 'back', [assets[0]]).length, 1, 'Paid additional objects must not remove the included cover');
   const onlyBlack = assets.map((entry) => ({ ...entry, is_active: entry.type === 'cache-Noir' }));
   assert.equal(api.makeAutomaticMeterCoverItems('Signature', 'missing', onlyBlack, 4, 3, 'back')[0].type, 'cache-Noir');
+});
+
+test('small stands replace the included meter cover with a reserve and restore it without changing saved items', () => {
+  const api = runtime();
+  const reserve = { type: 'reserve-1m2', autoReserve: true };
+  const existing = [{ ...assets[0], included: true }, assets[1]];
+  for (const pack of ['Signature', 'Équipé']) {
+    assert.equal(api.makeAutomaticMeterCoverItems(pack, '', assets, 3.5, 3, 'back').length, 1);
+    assert.equal(api.makeAutomaticMeterCoverItems(pack, '', assets, 3.5, 3, 'back', [reserve]).length, 0);
+    assert.deepEqual(existing.slice(1), Array.from(api.withoutRedundantMeterCovers(existing, [reserve], pack, 10.5)));
+    assert.equal(api.withoutRedundantMeterCovers(existing, [], pack, 10.5), existing);
+    assert.equal(api.makeAutomaticMeterCoverItems(pack, 'cache-Noir', assets, 3.5, 3, 'back')[0].type, 'cache-Noir');
+  }
+  assert.equal(api.makeAutomaticMeterCoverItems('Équipé', '', assets, 4, 3, 'back').length, 0);
 });

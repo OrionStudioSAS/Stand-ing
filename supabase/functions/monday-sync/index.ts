@@ -1541,8 +1541,12 @@ async function sendConfiguratorInvitationEmail({
   const salonName = clean(context?.salonLabel || source?.salon || scene?.salon || "votre salon");
   const offerName = clean(source?.offer || scene?.offer || "CONFORT").toUpperCase();
   const subject = `Votre stand ${offerName} sur le salon ${salonName}`;
-  const html = invitationEmailHtml({ firstName, salonName, offerName, sceneUrl: shareUrl });
-  const text = invitationEmailText({ firstName, salonName, offerName, sceneUrl: shareUrl });
+  const benefits = packBenefitsForScene({ ...scene, offer: offerName }, scene.source_payload?.packBenefits
+    || scene.source_payload?.pricing?.packBenefits || scene.salon_offers?.metadata?.packBenefits);
+  const allowance = benefits.mode === "allowance" && benefits.allowanceAmount > 0
+    ? accessoryAllowanceEmailCopy(benefits.allowanceAmount) : null;
+  const html = invitationEmailHtml({ firstName, salonName, offerName, sceneUrl: shareUrl, allowance });
+  const text = invitationEmailText({ firstName, salonName, offerName, sceneUrl: shareUrl, allowance });
 
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -1587,10 +1591,20 @@ function firstWord(value = "") {
   return clean(value).split(/\s+/).find(Boolean) || "";
 }
 
-function invitationEmailText({ firstName, salonName, offerName, sceneUrl }: { firstName: string; salonName: string; offerName: string; sceneUrl: string }) {
+function accessoryAllowanceEmailCopy(amount: number) {
+  const format = (locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency: "EUR", maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(amount);
+  return {
+    fr: `Votre formule inclut un forfait accessoires de ${format("fr-FR")} HT, à utiliser dans le configurateur pour choisir les accessoires de votre stand.`,
+    en: `Your package includes an accessories allowance of ${format("en-IE")} excl. VAT, which you can use in the configurator to choose accessories for your stand.`,
+  };
+}
+
+type ConfiguratorInvitationCopy = { firstName: string; salonName: string; offerName: string; sceneUrl: string; allowance?: { fr: string; en: string } | null };
+
+function invitationEmailText({ firstName, salonName, offerName, sceneUrl, allowance }: ConfiguratorInvitationCopy) {
   return `Bonjour ${firstName},
 
-Dans le cadre de votre participation au prochain Salon ${salonName}, vous avez opté pour un aménagement de stand en formule ${offerName} auprès du ${salonName}.
+Dans le cadre de votre participation au prochain Salon ${salonName}, vous avez opté pour un aménagement de stand en formule ${offerName} auprès du ${salonName}.${allowance ? `\n\n${allowance.fr}` : ""}
 
 En cliquant sur le lien ci-dessous vous accéderez au configurateur qui vous permettra de personnaliser votre stand.
 Configurer mon stand - ${sceneUrl}
@@ -1603,7 +1617,7 @@ ____________________________________________________
 
 Hello ${firstName},
 
-As part of your participation in the ${salonName}, you have opted for a booth layout in ${offerName} formula.
+As part of your participation in the ${salonName}, you have opted for a booth layout in ${offerName} formula.${allowance ? `\n\n${allowance.en}` : ""}
 
 By clicking on the link below you will access the configurator which will allow you to customize your stand.
 Configure my stand - ${sceneUrl}
@@ -1615,12 +1629,13 @@ Thanks.
 ${emailSignatureText()}`;
 }
 
-function invitationEmailHtml({ firstName, salonName, offerName, sceneUrl }: { firstName: string; salonName: string; offerName: string; sceneUrl: string }) {
+function invitationEmailHtml({ firstName, salonName, offerName, sceneUrl, allowance }: ConfiguratorInvitationCopy) {
   const escapedUrl = escapeHtml(sceneUrl);
   return `
   <div style="font-family:Arial,sans-serif;color:#172033;line-height:1.55">
     <p>Bonjour ${escapeHtml(firstName)},</p>
     <p>Dans le cadre de votre participation au prochain Salon <strong>${escapeHtml(salonName)}</strong>, vous avez opté pour un aménagement de stand en formule <strong>${escapeHtml(offerName)}</strong> auprès du <strong>${escapeHtml(salonName)}</strong>.</p>
+    ${allowance ? `<p>${escapeHtml(allowance.fr)}</p>` : ""}
     <p>En cliquant sur le lien ci-dessous vous accéderez au configurateur qui vous permettra de personnaliser votre stand.</p>
     <p><a href="${escapedUrl}" style="display:inline-block;background:#1f4378;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:bold">Configurer mon stand</a></p>
     <p><a href="${escapedUrl}" style="color:#1f4378">${escapedUrl}</a></p>
@@ -1629,6 +1644,7 @@ function invitationEmailHtml({ firstName, salonName, offerName, sceneUrl }: { fi
     <hr style="border:none;border-top:1px solid #d7dde8;margin:24px 0" />
     <p>Hello ${escapeHtml(firstName)},</p>
     <p>As part of your participation in the <strong>${escapeHtml(salonName)}</strong>, you have opted for a booth layout in <strong>${escapeHtml(offerName)}</strong> formula.</p>
+    ${allowance ? `<p>${escapeHtml(allowance.en)}</p>` : ""}
     <p>By clicking on the link below you will access the configurator which will allow you to customize your stand.</p>
     <p><a href="${escapedUrl}" style="display:inline-block;background:#1f4378;color:#fff;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:bold">Configure my stand</a></p>
     <p><a href="${escapedUrl}" style="color:#1f4378">${escapedUrl}</a></p>

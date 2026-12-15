@@ -462,3 +462,24 @@ test('full sync updates production settings after creation once, without rebuild
   assert.equal((await sync()).status, 200);
   assert.equal(writes.length, 3, 'A partial height patch must not trigger another write when unchanged');
 });
+
+test('configurator invitations include the actual allowance in both languages and both email formats', async () => {
+  const emails = [];
+  const api = runtime(async (_url, init) => {
+    emails.push(JSON.parse(init.body));
+    return new Response('{"id":"test-email"}');
+  });
+  const scene = { client_email: 'client@example.test', width_m: 5, depth_m: 4 };
+  for (const [offer, packBenefits] of [['SIGNATURE', { mode: 'allowance', allowanceAmount: 1600 }],
+    ['EQUIPE', { mode: 'allowance', allowanceAmount: 1234.5 }], ['CONFORT', { mode: 'included-items', allowanceAmount: 500 }]]) {
+    await api.sendConfiguratorInvitationEmail({ resendApiKey: 'fixture', fromEmail: 'fixture@example.test',
+      scene: { ...scene, offer, source_payload: { packBenefits } }, source: { offer }, context: {}, item: {},
+      shareUrl: 'https://config.example.test/' });
+  }
+  for (const format of ['html', 'text']) {
+    assert.match(emails[0][format], /forfait accessoires de 800\s*€ HT/);
+    assert.match(emails[0][format], /allowance of €800 excl. VAT/);
+    assert.match(emails[1][format], /forfait accessoires de 1\s*234,5\s*€ HT/);
+    assert.doesNotMatch(emails[2][format], /forfait accessoires|accessories allowance/);
+  }
+});

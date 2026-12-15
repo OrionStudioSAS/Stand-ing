@@ -508,7 +508,7 @@ test('Automatic back-wall reserves cannot be moved into a full head', () => {
   });
   loadFunction('isSameSceneTransform', context);
   const start = source.indexOf('  const updateItem = (id, patch) => {');
-  const end = source.indexOf('    setItems((current) => {\n      const visibleCurrent', start);
+  const end = source.indexOf('    setItems((current) => {\n      const parkedBins', start);
   vm.runInContext(`${source.slice(start, end)}\n};`, context);
   vm.runInContext("updateItem('reserve', { x: 0.3 })", context);
   assert.deepEqual(overrides, {});

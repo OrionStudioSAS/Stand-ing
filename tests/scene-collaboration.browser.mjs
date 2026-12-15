@@ -201,14 +201,7 @@ try {
   assert.equal(await designer.getByRole('region', { name: 'Ajouter des collaborateurs' }).count(), 0, 'Designer in read-only mode cannot manage invitations');
   await designer.close();
 
-  const openGuest = async () => {
-    const page = await open('?invite=guest-link', '');
-    await page.getByText('gu***@example.test').waitFor();
-    assert.equal(await page.evaluate(() => window.requestedInvite), 'guest-link');
-    await page.getByRole('textbox', { name: 'Code de connexion' }).fill('123456');
-    await page.getByRole('button', { name: 'Accéder à ma configuration' }).click();
-    return page;
-  };
+  const openGuest = () => open('?invite=guest-link#invitation_auth=' + 'a'.repeat(56), '');
   const guest = await open('?invite=guest-link&access=link#invitation_auth=' + 'a'.repeat(56), '');
   await guest.locator('.user-pill').click();
   assert.equal(new URL(guest.url()).hash, '', 'The credential is removed from the address bar');
@@ -243,7 +236,7 @@ try {
   await expired.getByText('Un nouveau lien vous a été envoyé par e-mail.').waitFor();
   assert.equal(await expired.evaluate(() => window.resentInvite), 'guest-link');
   assert.deepEqual(errors, []);
-  console.log('One-click and legacy invitations, expired link resend, invitation management and submission locks OK.');
+  console.log('One-click invitations, expired link resend, invitation management and submission locks OK.');
 } finally {
   await browser?.close();
   await server.close();

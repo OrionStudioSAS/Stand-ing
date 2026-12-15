@@ -10,13 +10,23 @@ const storeId = resolve('src/data/sceneStore.js');
 const source = await readFile('src/App.jsx', 'utf8');
 const assets = ['Blanc', 'Noir'].map((finish) => ({ id: finish, type: `asset-cache-compteur-${finish.toLowerCase()}`, label: `Cache Compteur ${finish} 500x500x750ht`,
   model_url: `/__meter-${finish}.obj`, is_active: true, dimensions: { packs: ['Signature'], color: finish === 'Blanc' ? '#ffffff' : '#111111', size: [0.53,0.75,0.5], sizeSource: 'manual', packPricing: { signature: { price: 95, reference: `CACHE-${finish}` } } } }));
+const partition = { type: 'cloison-test', label: 'Cloison', modelSize: [1, 2.5, .06], x: 0, y: 0, z: 0, rotation: 0 };
+const bins = { id: 'included-bin', type: 'corbeille-test', label: 'Corbeille', included: true, modelSize: [.26, .4, .26], x: 1.25, y: 0, z: .7, rotation: 0 };
+const reserve = { type: 'reserve-optional-1m2', label: 'Réserve 1m² arrière gauche', is_active: true,
+  dimensions: { packs: ['Signature', 'Équipé'], isReserve: true, isGroup: true, groupSize: [1, 2.5, 1],
+    placementRule: { id: 'back-left', locked: true },
+    children: [{ ...partition, z: -.5 }, { ...partition, z: .5 }, { ...partition, x: .5, rotation: 90 }, { ...partition, x: -.5, rotation: 90 }],
+  } };
+assets.push(reserve);
+const reserveRule = { options: [{ type: reserve.type, label: reserve.label, price: 125 }] };
 const original = { id: 'meter-cover-test', offer:'Signature', salon:'SITL test', project_name:'Cache compteur',
-  client_status:'draft', dimensions:{ width:4, depth:3 }, layout:'back', items:[], options:{ledRailsEnabled:false}, source_payload:{} };
+  client_status:'draft', dimensions:{ width:4, depth:3 }, layout:'back', items:[bins], options:{ledRailsEnabled:false}, source_payload:{reserveRules:{'signature-none':reserveRule}} };
+const equipped = { ...original, offer: 'Équipé', dimensions: { width: 3.5, depth: 3 }, source_payload: { reserveRules: { small: reserveRule } } };
 const harness = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfiguratorApp, PresetSceneEditor, sceneAllAdminItems, sceneAdminCatalog } from '/src/__meter-cover-app.jsx';
-const original = ${JSON.stringify(original)}, assets = ${JSON.stringify(assets)};
+const original = ${JSON.stringify(original)}, assets = ${JSON.stringify(assets)}, equipped = ${JSON.stringify(equipped)};
 const salon = { name:'SITL test' }, offer = { name:'Signature' }, preset = { id:'meter-pack', base_config:{} };
 const rememberDraft = (_id, draft) => { window.lastDraft = draft; };
 window.rebuildForBat = (scene) => sceneAllAdminItems(scene, sceneAdminCatalog(assets, scene));
@@ -28,6 +38,7 @@ function Test() {
     <button onClick={() => { setScene(JSON.parse(JSON.stringify(window.savedScene))); setRevision((n)=>n+1); }}>Reouvrir</button>
     {['left','right','back','u'].map((layout) => <button key={layout} onClick={() => { setScene({...original, options:window.savedScene?.options || original.options, layout}); setRevision((n)=>n+1); }}>{layout}</button>)}
     <button onClick={() => { setScene({...original, dimensions:{width:5,depth:3}}); setRevision((n)=>n+1); }}>15 m2</button>
+    <button onClick={() => { window.savedScene = null; setScene(equipped); setRevision((n)=>n+1); }}>Équipé 10.5 m2</button>
     <button onClick={() => setReadOnly((value)=>!value)}>Lecture seule</button>
     <button onClick={() => setPack(true)}>Apercu pack</button>
   </div>{pack ? <PresetSceneEditor salon={salon} offer={offer} preset={preset} assets={assets} initialDraft={{dimensions:original.dimensions,layout:'u',items:[],options:{signatureMeterCoverType:assets[1].type}}} onDraftChange={rememberDraft} />
@@ -67,7 +78,7 @@ const server = await createServer({ server:{host:'127.0.0.1',port:0},logLevel:'e
   resolveId(id) { if(id==='/src/__meter-cover-app.jsx') return appId; if(id==='/src/__meter-cover-page.jsx') return pageId; },
   load(id) {
     if(id===appId) return source.replace("createRoot(document.getElementById('root')).render(<App />);",'export {ConfiguratorApp,PresetSceneEditor,sceneAllAdminItems,sceneAdminCatalog};')
-      .replace('  const estimatedTotal = scenePricing.total;', '  window.meterItems=visibleSceneItems.filter((item)=>item.autoMeterCover); window.meterPricing=scenePricing;\n  const estimatedTotal = scenePricing.total;')
+      .replace('  const estimatedTotal = scenePricing.total;', '  window.meterItems=visibleSceneItems.filter((item)=>item.autoMeterCover); window.reserveItems=visibleSceneItems.filter((item)=>item.autoReserve); window.binItem=visibleSceneItems.find(item=>item.id==="included-bin"); window.meterPricing=scenePricing;\n  const estimatedTotal = scenePricing.total;')
       .replace('  const dragFromPointer = (event) => {', `${probe}\n  const dragFromPointer = (event) => {`)
       .replace('  const presetTextureLoad = useSceneTexturePreload(', '  window.previewMeterItems=previewItems.filter((item)=>item.autoMeterCover);\n  const presetTextureLoad = useSceneTexturePreload(');
     if(id===pageId) return harness;
@@ -89,8 +100,13 @@ try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__meter-cover-test__`);
   await page.waitForFunction(()=>window.meterItems?.length===1&&window.renderedMeterModels?.includes('MeterBlanc')&&window.meterPoint);
   const clickCover = async () => { const point=await page.evaluate(()=>window.meterPoint); await page.mouse.click(point.x,point.y); };
-  await clickCover();
-  const modal=page.locator('.item-config-modal'); await modal.waitFor();
+  const modal=page.locator('.item-config-modal');
+  // The scene entrance rotates the camera; retry the projected click until it settles.
+  for (let attempt = 0; attempt < 10 && !await modal.isVisible(); attempt++) {
+    await clickCover();
+    await modal.waitFor({ timeout: 500 }).catch(() => {});
+  }
+  assert.ok(await modal.isVisible(), 'The rendered meter cover opens its color choices');
   await modal.getByRole('button',{name:/^Noir/}).click();
   assert.match(await modal.locator('.item-config-heading-main').innerText(), /2 coloris/);
   assert.match(await modal.locator('.item-config-footer-total').innerText(),/0\s*€/);
@@ -111,14 +127,45 @@ try {
     await page.waitForFunction((x)=>window.meterItems?.length===1&&Math.abs(window.meterItems[0].x-x)<1e-8&&Math.abs(window.meterItems[0].z+1.165)<1e-8,x);
     assert.equal(await page.evaluate(()=>window.meterItems[0].type),assets[1].type);
   }
+  const checkReserveSwitch = async (restoredType) => {
+    await page.getByRole('button', { name: /^Réserve/ }).click();
+    await page.locator('.reserve-choice-card').click();
+    await page.waitForFunction(type => window.reserveItems?.[0]?.type === type && window.meterItems?.length === 0
+      && window.savedScene?.options.reserveOptionType === type, reserve.type);
+    const bat = () => page.evaluate(() => window.rebuildForBat(window.savedScene).filter(item => item.autoMeterCover || item.autoReserve).map(item => item.type));
+    assert.deepEqual(await bat(), [reserve.type]);
+    const parkedBin = await page.evaluate(() => ({
+      scene: window.binItem,
+      bat: window.rebuildForBat(window.savedScene).find(item => item.id === 'included-bin'),
+    }));
+    assert.equal(parkedBin.scene.options?.reserveContent, true, 'The included bin is moved into the reserve');
+    assert.equal(parkedBin.scene.x, parkedBin.bat.x);
+    assert.equal(parkedBin.scene.z, parkedBin.bat.z);
+    await page.locator('.reserve-remove-button').click();
+    await page.waitForFunction(type => window.reserveItems?.length === 0 && window.meterItems?.[0]?.type === type
+      && window.savedScene?.options.reserveOptionType === '__none__', restoredType);
+    assert.deepEqual(await bat(), [restoredType]);
+    assert.equal(await page.evaluate(() => window.binItem.x), bins.x, 'Removing the reserve restores the original bin position');
+  };
+  await checkReserveSwitch(assets[1].type);
   await page.getByRole('button',{name:'Lecture seule',exact:true}).click();
   await clickCover(); assert.equal(await modal.count(),0,'Read-only scenes cannot change variants');
   await page.getByRole('button',{name:'Lecture seule',exact:true}).click();
   await page.getByRole('button',{name:'15 m2',exact:true}).click();
   await page.waitForFunction(()=>window.meterItems?.length===0);
+  await page.getByRole('button',{name:'Équipé 10.5 m2',exact:true}).click();
+  await page.waitForFunction(() => window.meterItems?.[0]?.type === 'asset-cache-compteur-blanc');
+  await checkReserveSwitch(assets[0].type);
   await page.getByRole('button',{name:'Apercu pack',exact:true}).click();
   await page.waitForFunction(()=>window.previewMeterItems?.length===1&&window.previewMeterItems[0].type==='asset-cache-compteur-noir');
   assert.equal(await page.evaluate(()=>window.lastDraft.options.signatureMeterCoverType),assets[1].type);
+  await page.getByRole('button', { name: 'Réserves', exact: true }).click();
+  const smallBand = page.locator('.preset-rule-card').filter({ hasText: 'Moins de 15 m²' });
+  await smallBand.getByRole('button', { name: 'Ajouter une option' }).click();
+  await smallBand.locator('select').selectOption(reserve.type);
+  await smallBand.getByRole('spinbutton', { name: 'Supplément HT' }).fill('125');
+  await page.waitForFunction(type => window.lastDraft?.reserveRules?.['signature-none']?.options[0]?.type === type
+    && window.lastDraft.reserveRules['signature-none'].options[0].price === '125', reserve.type);
   assert.deepEqual(errors,[]);
   console.log('Signature meter cover: actual object click, white/black model swap, included price, autosave/reopen, four layouts, 15m2 boundary, read-only mode, BAT and preset preview OK');
 } finally { await browser?.close(); await server.close(); }

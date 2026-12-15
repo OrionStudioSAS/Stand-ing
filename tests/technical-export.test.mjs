@@ -776,7 +776,8 @@ test('the BAT uses the moved reserve and refreshes the TV surface from its curre
     partitionHeadEnabledSides: () => ({}), hasOwn: (value, key) => Object.hasOwn(value, key),
     ledRailCatalogEntries: () => [], makeAutomaticPartitionHeadItems: () => [],
     makeAutomaticReserveItems: () => [{ id: 'auto-reserve-medium', x: 0 }],
-    makeAutomaticMeterCoverItems: () => [],
+    makeAutomaticMeterCoverItems: () => [], withoutRedundantMeterCovers: (items) => items,
+    fitGeneratedPresetFurniture: (items) => items, placeIncludedBinInReserve: (items) => items,
     applyReserveItemOverride: (item, overrides) => ({ ...item, x: overrides[item.id]?.x ?? item.x }),
     objectWallSurfaces: (items) => [{ id: 'object-wall:auto-reserve-medium:merged-1-0', orientation: 'z', centerAxis: -0.99, normalAxis: items.find((item) => item.id === 'auto-reserve-medium').x - 0.5, length: 1.9, protectedBounds: { minX: -0.05, maxX: 1.01 } }],
   });

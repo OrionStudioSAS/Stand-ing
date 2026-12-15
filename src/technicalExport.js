@@ -51,7 +51,7 @@ const batSignPowerImage = '/bat/eclair-enseigne-haute.svg';
 // Legacy raster preview only; downloads and email attachments use the A3 PDF.
 export function renderTechnicalPlanCanvas({ width, depth, layout, items, catalog, technicalItems: providedTechnicalItems = null, pictoImages = new Map(), documentInfo = {} }) {
   const technicalItems = providedTechnicalItems || technicalItemsForPlan(items, width, depth, catalog);
-  const floor = technicalFloorContext(providedTechnicalItems || items, catalog, depth);
+  const floor = technicalFloorContext(providedTechnicalItems || items, catalog, depth, width);
   const drawableTechnicalItems = technicalItems.filter((item) => !item?.sourceOptions);
   const sections = technicalTableSections(technicalItems, catalog);
   const visuals = technicalPlanVisuals(technicalItems, catalog, width, depth);
@@ -95,7 +95,7 @@ export async function createTechnicalPlanSvgPages(options) {
 export async function createTechnicalPlanSvg({ width, depth, layout, items, catalog, documentInfo = {}, batEdits = {} }) {
   const edits = normalizeTechnicalPlanEdits(batEdits);
   const technicalItems = technicalItemsForPlan(items, width, depth, catalog);
-  const floor = technicalFloorContext(items, catalog, depth);
+  const floor = technicalFloorContext(items, catalog, depth, width);
   const extraItems = edits.extras.filter((item) => item.page === 0).map((extra) => ({ ...extra, dimensions: catalog.find((entry) => entry.type === extra.type)?.dimensions }));
   const drawable = technicalItems.filter((item) => !item?.sourceOptions);
   const hasRigging = drawable.some((item) => {
@@ -604,7 +604,7 @@ function technicalPlanScale(width, depth, print = true) {
   return Math.min(bounds.w / (width + 1.1), bounds.h / (depth + 1.1));
 }
 
-function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new Map(), visuals = [], constraints = [], print = false, edits = {}, floor = technicalFloorContext(items, catalog, depth), documentInfo = {}) {
+function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new Map(), visuals = [], constraints = [], print = false, edits = {}, floor = technicalFloorContext(items, catalog, depth, width), documentInfo = {}) {
   const bounds = print ? technicalFrontPage.plan : { x: sheet.left + 58, y: 130, w: 1260, h: 760 };
   const floorDepth = sceneFloorDepth(layout, depth);
   const scale = technicalPlanScale(width, floorDepth, print);
@@ -771,7 +771,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     { a: { x: planX, y: planY - 66 }, b: { x: planX + planW, y: planY - 66 }, label: dimensionMm(width), offset: 0, fontSize: 15 },
     { a: { x: planX - 64, y: sideDimensionEndY }, b: { x: planX - 64, y: sideDimensionStartY }, label: sideDimensionLabel, offset: 0, fontSize: 15 },
   ];
-  const frontOverflow = floor.signature && floor.footprints?.length ? Math.max(0, depth + .5 - floorDepth) * scale : 0;
+  const frontOverflow = floor.signature && floor.footprints?.some((footprint) => !footprint.rotation) ? Math.max(0, depth + .5 - floorDepth) * scale : 0;
   const aisleBaseline = print ? technicalFrontPage.gallery.y - 24 : 0;
   const aisleArea = planAisleDimensionArea(planEdges, frontOverflow, aisleBaseline, documentInfo);
   layoutTechnicalDimensions(dimensions, planEdges, dimensionArea, fixedDimensions, [aisleArea])
@@ -1000,7 +1000,7 @@ function drawTechnicalConstraints(ctx, constraints = [], scale, toX, toY) {
   });
 }
 
-function technicalFloorContext(items = [], catalog = [], standDepth = 0) {
+function technicalFloorContext(items = [], catalog = [], standDepth = 0, standWidth = 0) {
   items = (items || []).filter(Boolean);
   const marker = items.find((item) => item?.sourceOptions);
   const options = marker?.sourceOptions || {};
@@ -1023,8 +1023,9 @@ function technicalFloorContext(items = [], catalog = [], standDepth = 0) {
     footprints: arches.map((item) => {
       const dims = itemDimensions(item, catalog.find((entry) => entry.type === item.type));
       const angle = Number(item.rotation || 0) * Math.PI / 180;
-      const localZ = .25 - Number(item.z || 0);
-      return { width: dims.width, depth: standDepth + .5,
+      const side = item.options?.signatureArchWall;
+      const localZ = side ? (side === 'left' ? -1 : 1) * Number(item.x || 0) : .25 - Number(item.z || 0);
+      return { width: dims.width, depth: side ? standWidth : standDepth + .5,
         x: Number(item.x || 0) + localZ * Math.sin(angle), z: Number(item.z || 0) + localZ * Math.cos(angle),
         rotation: Number(item.rotation || 0), color: item.options?.signatureArchColorHex || '#bebebe' };
     }),
