@@ -1965,6 +1965,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       ledRailMode: 'auto',
       autoSpotsRule: autoSpotsBaseRule,
       ...(isSignatureStand ? { signatureLightingVersion: 1 } : {}),
+      ...(initialOptions.signaturePresetArchInitialized ? { signaturePresetArchInitialized: true } : {}),
       ledSpotCount,
       ledIncludedSpotCount: ledSpotCapacity,
       ledRailOverrides,
@@ -19970,7 +19971,19 @@ function configuredReserveOptionType(rule, selectedType = '') {
   if (selectedType === '__none__') return selectedType;
   const options = normalizeComplementaryOptions(rule?.options);
   if (selectedType === '__legacy__') return options[0]?.type || '';
-  return options.some((option) => option.type === selectedType) ? selectedType : '';
+  if (options.some((option) => option.type === selectedType)) return selectedType;
+  return hasOwn(rule?.optionTypeAliases, selectedType) ? rule.optionTypeAliases[selectedType] : '';
+}
+
+function reserveRearPlacement(entry = {}) {
+  const placement = normalizePlacementRule(entry.placementRule ?? entry.dimensions?.placementRule);
+  if (placement) return placement.id;
+  const name = normalizedItemText(entry).replace(/[-_]/g, ' ');
+  if (!/\b(?:arriere|fond)\b/.test(name)) return '';
+  if (/\bcentre\b/.test(name)) return 'back-center';
+  if (/\bgauche\b/.test(name)) return 'back-left';
+  if (/\bdroite\b/.test(name)) return 'back-right';
+  return '';
 }
 
 function reserveRuleWithPackChoices(rule, rules = {}, catalogEntries = [], packLabel = '') {
@@ -19981,8 +19994,11 @@ function reserveRuleWithPackChoices(rule, rules = {}, catalogEntries = [], packL
       const entries = catalogEntries.filter((entry) => entry?.isGroup && isReserveCatalogEntry(entry)
         && (configuredTypes.has(entry.type) || (entry.dimensions?.packs || []).some(isSiaePackLabel)));
       const entrySize = (entry) => reserveAreaFromText(`${entry.label || ''} ${entry.type}`);
+      const placementPreference = reserveRearPlacement(entries.find((entry) => entry.type === rule.includedType));
+      const rank = (entry) => Number(configuredTypes.has(entry.type)) * 2
+        + Number(Boolean(placementPreference) && reserveRearPlacement(entry) === placementPreference);
+      entries.sort((a, b) => rank(b) - rank(a));
       const included = band.size ? entries.find((entry) => entry.type === rule.includedType && entrySize(entry) === band.size)
-        || entries.find((entry) => configuredTypes.has(entry.type) && entrySize(entry) === band.size)
         || entries.find((entry) => entrySize(entry) === band.size) : null;
       const options = normalizeComplementaryOptions(rule.options).filter((option) => option.type !== included?.type);
       const knownSizes = new Set([band.size, ...options.map((option) => {
@@ -19997,7 +20013,18 @@ function reserveRuleWithPackChoices(rule, rules = {}, catalogEntries = [], packL
         const price = assetUnitPrice(entry, packLabel);
         options.push({ type: entry.type, label: entry.label, price: rule.chargeIncluded ? price : Math.max(0, price - includedPrice) });
       }
-      return { ...rule, includedType: included?.type || '', includedLabel: band.includedLabel, options };
+      // Older scenes could save the corner fallback. Retain the chosen surface
+      // when the current pack mapping supplies a different group for that size.
+      const optionBySize = new Map(options.map((option) => {
+        const entry = findCatalogEntry(entries, option.type);
+        return [entry ? entrySize(entry) : 0, option.type];
+      }));
+      const optionTypeAliases = Object.fromEntries(entries.flatMap((entry) => {
+        const replacement = optionBySize.get(entrySize(entry));
+        return replacement && entry.type !== included?.type && !options.some((option) => option.type === entry.type)
+          ? [[entry.type, replacement]] : [];
+      }));
+      return { ...rule, includedType: included?.type || '', includedLabel: band.includedLabel, options, optionTypeAliases };
     }
   }
   const isSignature = isSignaturePackLabel(packLabel);
@@ -20077,8 +20104,10 @@ function makeAutomaticReserveItems(rule, selectedOptionType, catalogEntries = []
   const billable = Boolean(selectedOption || rule.chargeIncluded || isSignaturePackLabel(salonLabel));
   const unitPrice = billable ? reserveOptionPrice(selectedOption || {}, entry, salonLabel) : 0;
   const base = makeItem(type, width, depth, layout, entry);
+  const central = entry.isGroup && reserveRearPlacement(entry) === 'back-center';
   const item = constrainItem({
     ...base,
+    ...(central ? { placementRule: placementRuleFromId('back-center'), lockedPlacement: true } : {}),
     id: `auto-reserve-${rule.id}`,
     label: selectedOption
       ? (selectedOption.label || entry.label || 'Réserve complémentaire')
@@ -21293,13 +21322,7 @@ function canDragAutomaticReserveItem(item = {}, canEditLockedItems = false) {
 }
 
 function isBackWallAdjustableReserveItem(item = {}) {
-  if (!isAutomaticReserveItem(item)) return false;
-  const placement = normalizePlacementRule(item.placementRule);
-  if (placement && placement.id !== 'back-center') return false;
-  const text = normalizedItemText(item);
-  const isCenterBack = text.includes('centre') && (text.includes('arriere') || text.includes('fond'));
-  const isAllowedSize = /(?:^|\D)(?:2|3)\s*m(?:2|²)?(?:\D|$)/.test(text);
-  return Boolean(isCenterBack && isAllowedSize);
+  return isAutomaticReserveItem(item) && reserveRearPlacement(item) === 'back-center';
 }
 
 function itemToolbarMovementHardLocked(item = {}) {

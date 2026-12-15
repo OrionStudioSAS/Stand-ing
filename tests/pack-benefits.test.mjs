@@ -3,6 +3,7 @@ import { electricalWallClearance, electricalClearanceRect, applyElectricalCleara
 import { wallCoverPackTariff, wallCoverQuote } from '../src/wallCoverPricing.js';
 import { signatureArchSizeSupplementLines } from '../src/signatureArchVariants.js';
 import { signatureFootprintSupplementLine } from '../src/signatureFootprint.js';
+import { restoreMissingSignaturePresetArches } from '../supabase/functions/_shared/signaturePresetArches.js';
 import assert from 'node:assert/strict';
 import { manualOrderRowsToPricingLines } from '../src/manualOrderLines.js';
 import { readFileSync } from 'node:fs';
@@ -77,11 +78,11 @@ test('Signature allowance is always 40 euros per square meter, including existin
 test('scene loading resolves pack benefits before automatic objects and preset defaults', () => {
   const store = readFileSync(new URL('../src/data/sceneStore.js', import.meta.url), 'utf8');
   const api = vm.createContext({ includedCounterPowerItems, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, sceneLightingOptions, wallCoverPackTariff, wallCoverQuote, signatureArchSizeSupplementLines, signatureFootprintSupplementLine, inheritCurrentPackBenefits, scenePackBenefits,
-    dedupeIncludedReceptionDesks: (items) => items,
+    dedupeIncludedReceptionDesks: (items) => items, restoreMissingSignaturePresetArches,
     fixedWallHeight: 2.5,
     normalizeSceneItem: (item) => item,
   });
-  for (const name of ['dbSceneToScene', 'applyPresetDefaultColorOptions', 'mergePresetDefaultsIntoDraftOptions']) loadFunction(api, store, name);
+  for (const name of ['dbSceneToScene', 'applyPresetDefaultColorOptions', 'mergePresetDefaultsIntoDraftOptions', 'presetIncludedItemQuota']) loadFunction(api, store, name);
   const result = api.dbSceneToScene({ client_status: 'draft', source_payload: {},
     salon_offers: { metadata: { packBenefits: { mode: 'allowance', allowanceAmount: 1600 } } },
     stand_presets: { base_config: { autoSpotsRule: { rail3Type: 'rail' } } },
@@ -96,6 +97,24 @@ test('scene loading resolves pack benefits before automatic objects and preset d
   });
   assert.equal(signature.source_payload.packBenefits.allowanceAmount, 800);
   assert.equal(signature.source_payload.pricing.packBenefits.allowanceAmount, 800);
+
+  const arch = { item_uid: 'preset-arch', type: 'asset-arche-signature-2m-spot', x: .6, z: -1,
+    config: { options: { signatureArchColorHex: '#abcdef' } } };
+  const draft = { ...signature, offer: 'Signature', client_status: 'draft', dimensions: { width: 6, depth: 4 }, base_preset_id: 'back',
+    scene_items: [{ item_uid: 'scene-table', type: 'table' }],
+    stand_presets: { width_m: 3, depth_m: 3, stand_preset_items: [arch, { type: 'counter' }] } };
+  const hydrated = api.dbSceneToScene(draft);
+  assert.deepEqual(Array.from(hydrated.items, ({ id }) => id), ['scene-table', 'preset-arch']);
+  const restored = hydrated.items[1];
+  assert.equal(restored.x, 1.2);
+  assert.equal(restored.z, -1.5);
+  assert.equal(restored.included, true);
+  assert.equal(restored.options.signatureArchColorHex, '#abcdef');
+  assert.equal(hydrated.source_payload.options.signaturePresetArchInitialized, true);
+  assert.equal(api.dbSceneToScene({ ...draft, client_status: 'configured' }).items.length, 1);
+  assert.equal(api.dbSceneToScene({ ...draft, source_payload: hydrated.source_payload }).items.length, 1, 'Do not restore an arch after removal');
+  const customized = { item_uid: 'my-arch', type: 'asset-mur-led-signature-3m' };
+  assert.deepEqual(Array.from(api.dbSceneToScene({ ...draft, scene_items: [customized] }).items, ({ id }) => id), ['my-arch']);
 });
 
 test('objects, options and furniture insurance consume one allowance and recalculation is idempotent', () => {

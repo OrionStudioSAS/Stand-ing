@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizePackBenefits, packBenefitsForScene, isSignaturePackScene, sceneLightingOptions } from "../_shared/packBenefits.js";
 import { defaultCeilingHeightM, parseHeightMeters } from "../_shared/standHangingLimits.js";
+import { signaturePresetArches } from "../_shared/signaturePresetArches.js";
 
 const mondayApiUrl = "https://api.monday.com/v2";
 const wallThickness = 0.06;
@@ -319,8 +320,7 @@ async function handleMondaySync(req: Request, execution: MondaySyncExecution) {
       const defaultOptions = sceneLightingOptions({ ...sceneDraft, source_payload: { ...sceneDraft.source_payload, packBenefits } }, presetDefaultOptions(preset));
       const scene = {
         ...sceneDraft,
-        // Allowance packs still use the preset for automatic choices such as reserves;
-        // only the preset's included scene objects are skipped below.
+        // Allowance packs keep their preset rules and Signature's built-in structure.
         base_preset_id: preset?.id || null,
         source_payload: {
           ...(sceneDraft.source_payload || {}),
@@ -366,8 +366,10 @@ async function handleMondaySync(req: Request, execution: MondaySyncExecution) {
       if (sftpFolderResult.created) sftpFoldersCreated += 1;
       if (sftpFolderResult.skipped) sftpFoldersSkipped += 1;
 
-      if (!hasAllowance && savedScene?.id && preset?.stand_preset_items?.length) {
-        const inserted = await applyPresetItems(supabase, savedScene.id, preset, scene);
+      const presetItems = preset?.stand_preset_items ?? [];
+      const includedPresetItems = hasAllowance ? signaturePresetArches(scene, presetItems) : presetItems;
+      if (savedScene?.id && includedPresetItems.length) {
+        const inserted = await applyPresetItems(supabase, savedScene.id, preset, scene, includedPresetItems);
         baseItemsApplied += inserted;
       }
 
@@ -1300,8 +1302,7 @@ async function findPresetByLayout(supabase: any, params: { offerId?: string; sal
   return data;
 }
 
-async function applyPresetItems(supabase: any, sceneId: string, preset: any, scene: any) {
-  const items = preset.stand_preset_items ?? [];
+async function applyPresetItems(supabase: any, sceneId: string, preset: any, scene: any, items: any[]) {
   if (!items.length) return 0;
 
   const scaledItems = items.map((item: any) => scalePresetItemToScene(item, preset, scene));

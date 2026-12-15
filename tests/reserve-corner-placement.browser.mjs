@@ -25,7 +25,7 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
   resolveId(id) { if (id === '/src/__reserve-corner-placement.jsx') return appId; },
   load(id) {
     if (id === appId) return source.replace("createRoot(document.getElementById('root')).render(<App />);",
-      'export { assetToCatalogEntry, makeAutomaticReserveItems, applyReserveItemOverride, reserveWallCoverBounds, sceneAllAdminItems };');
+      'export { assetToCatalogEntry, makeAutomaticReserveItems, applyReserveItemOverride, reserveWallCoverBounds, sceneAllAdminItems, canDragSceneItem };');
   },
   configureServer(vite) {
     vite.middlewares.use('/__reserve-corner-placement__', (_req, res) => {
@@ -62,7 +62,7 @@ try {
         const rule = { id: band, includedType: entry.type, includedLabel: entry.label };
         for (const layout of layouts) {
           const scene = { offer: pack, dimensions: { width, depth }, layout,
-            options: { ledRailsEnabled: false, reserveItemOverrides: { [`auto-reserve-${band}`]: { x: 1.44 } } },
+            options: { ledRailsEnabled: false, reserveItemOverrides: { [`auto-reserve-${band}`]: { x: .75 } } },
             source_payload: { reserveRules: { [band]: rule } },
           };
           const [preview] = api.makeAutomaticReserveItems(rule, '', catalog, width, depth, layout, pack);
@@ -75,7 +75,7 @@ try {
             }] } : candidate), width, depth, layout, pack);
           results.push({ size, pack, layout, width, side, type: entry.type, batType: bat?.type,
             preview: structure(preview), edited: structure(edited), bat: bat && structure(bat),
-            withProtrudingEquipment: structure(withProtrudingEquipment), editedX: edited.x, previewX: preview.x });
+            withProtrudingEquipment: structure(withProtrudingEquipment), editedX: edited.x, previewX: preview.x, batX: bat?.x, draggable: api.canDragSceneItem(preview) });
         }
       }
     }
@@ -83,7 +83,7 @@ try {
   }, assets);
   const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-8, `${message}: ${actual} / ${expected}`);
   for (const result of runs) {
-    const { pack, layout, width, side, size, type, batType, preview, edited, bat, withProtrudingEquipment, previewX, editedX } = result;
+    const { pack, layout, width, side, size, type, batType, preview, edited, bat, withProtrudingEquipment, previewX, editedX, batX, draggable } = result;
     const context = `${pack} / ${layout} / ${size} m² / ${side}`;
     assert.equal(batType, type, context);
     for (const bounds of [preview, edited, bat, withProtrudingEquipment]) {
@@ -91,7 +91,9 @@ try {
       if (side === 'back-left') close(bounds.minX, -width / 2 + (layout === 'back' ? 0 : .06), context + ': left corner');
       if (side === 'back-right') close(bounds.maxX, width / 2 - (layout === 'back' ? 0 : .06), context + ': right corner');
     }
-    if (side === 'back-center' && size > 1) close(editedX, 1.44, context + ': sliding central reserve');
+    assert.equal(draggable, side === 'back-center', context);
+    close(batX, editedX, context + ': saved X matches BAT');
+    if (side === 'back-center') close(editedX, .75, context + ': sliding central reserve');
     else close(editedX, previewX, context + ': stale position must not move this reserve');
   }
   console.log(`Reserve placement: ${runs.length} cases across four packs, all sizes, layouts, preview and BAT OK`);

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { transformSync } from 'esbuild';
 import { normalizePackBenefits, packBenefitsForScene, isSignaturePackScene, sceneLightingOptions } from '../supabase/functions/_shared/packBenefits.js';
 import { defaultCeilingHeightM, parseHeightMeters } from '../supabase/functions/_shared/standHangingLimits.js';
+import { signaturePresetArches } from '../supabase/functions/_shared/signaturePresetArches.js';
 
 const edgeSource = readFileSync(new URL('../supabase/functions/monday-sync/index.ts', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '');
 const compiled = transformSync(edgeSource, { loader: 'ts', format: 'cjs' }).code;
@@ -31,7 +32,7 @@ function requestHandler(sourceError = null, sources = []) {
   const context = vm.createContext({
     Deno: { serve(value) { handler = value; }, env: { get: (key) => ({ SUPABASE_URL: 'https://test.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-key', MONDAY_API_TOKEN: 'test-monday-token' }[key]) } },
     createClient: () => database, Response, console: { error() {} },
-    normalizePackBenefits, packBenefitsForScene, isSignaturePackScene, sceneLightingOptions, defaultCeilingHeightM, parseHeightMeters,
+    normalizePackBenefits, packBenefitsForScene, isSignaturePackScene, sceneLightingOptions, defaultCeilingHeightM, parseHeightMeters, signaturePresetArches,
   });
   vm.runInContext(compiled, context);
   return { handler, database, history, context };
@@ -122,13 +123,17 @@ test('Monday Signature scene dimensions determine the allowance even when the pa
   assert.match(edgeSource, /const currentPackBenefits = packBenefitsForScene\(/);
 });
 
-test('allowance scene creation keeps preset reserve rules without restoring included preset objects', () => {
+test('allowance scene creation keeps preset rules and only imports built-in Signature arches', () => {
   assert.match(edgeSource, /base_preset_id:\s*preset\?\.id\s*\|\|\s*null/);
   assert.match(edgeSource, /reserveRules:\s*presetReserveRules\(preset\)/);
   assert.doesNotMatch(edgeSource, /reserveRules:\s*hasAllowance\s*\?\s*\{\}/);
   assert.match(edgeSource, /const defaultOptions = sceneLightingOptions\(/, 'Creation uses the same pack lighting policy as existing scenes');
   assert.doesNotMatch(edgeSource, /hasAllowance\s*\?\s*\{ autoSpotsRule: null, ledRailsEnabled: false \}/, 'The allowance must not disable Signature lighting');
-  assert.match(edgeSource, /if\s*\(!hasAllowance\s*&&\s*savedScene\?\.id\s*&&\s*preset\?\.stand_preset_items\?\.length\)/);
+  assert.match(edgeSource, /hasAllowance \? signaturePresetArches\(scene, presetItems\) : presetItems/);
+  assert.match(edgeSource, /applyPresetItems\(supabase, savedScene.id, preset, scene, includedPresetItems\)/);
+  const arch = { type: 'asset-arche-signature-2m-spot' };
+  assert.deepEqual(signaturePresetArches({ offer: 'Signature' }, [{ type: 'counter' }, arch]), [arch]);
+  assert.deepEqual(signaturePresetArches({ offer: 'Équipé' }, [arch]), []);
 });
 
 test('Signature scene creation includes both configured partition heads in every area band', () => {

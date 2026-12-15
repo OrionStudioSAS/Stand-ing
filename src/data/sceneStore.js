@@ -4,6 +4,7 @@ import { demoScenes } from './seed.js';
 import { supabase } from './supabaseClient.js';
 import { catalog, layouts } from '../config/catalog.js';
 import { normalizePackBenefits, scenePackBenefits, inheritCurrentPackBenefits, isSignaturePackScene, sceneLightingOptions } from '../../supabase/functions/_shared/packBenefits.js';
+import { restoreMissingSignaturePresetArches } from '../../supabase/functions/_shared/signaturePresetArches.js';
 import { mergeManualOrderPricing } from '../manualOrderLines.js';
 import { sceneDraftPatch } from '../sceneReopening.js';
 
@@ -164,7 +165,7 @@ function dedupeIncludedReceptionDesks(items = []) {
 
 function dbSceneToScene(row) {
   const sourcePayload = applyPresetDefaultColorOptions(inheritCurrentPackBenefits(row));
-  const sceneItems = dedupeIncludedReceptionDesks(row.scene_items || []);
+  const sceneItems = restoreMissingSignaturePresetArches(row, dedupeIncludedReceptionDesks(row.scene_items || []), sourcePayload);
 
   return {
     ...row,
@@ -291,7 +292,7 @@ export async function listScenes(filters = {}) {
 
   let query = supabase
     .from('scenes')
-    .select('*, scene_items(*), scene_files(*), stand_presets(base_config, stand_preset_items(type, included, config)), salon_offers(metadata)')
+    .select('*, scene_items(*), scene_files(*), stand_presets(width_m, depth_m, base_config, stand_preset_items(item_uid, type, label, x, y, z, rotation, wall, included, config)), salon_offers(metadata)')
     .order('created_at', { ascending: false });
 
   if (filters.offer) query = query.ilike('offer', `%${filters.offer}%`);
@@ -310,7 +311,7 @@ export async function listScenesForSalonDebit() {
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await supabase
       .from('scenes')
-      .select('*, scene_items(*), stand_presets(base_config, stand_preset_items(type, included, config)), salon_offers(metadata)')
+      .select('*, scene_items(*), stand_presets(width_m, depth_m, base_config, stand_preset_items(item_uid, type, label, x, y, z, rotation, wall, included, config)), salon_offers(metadata)')
       .order('id', { ascending: true })
       .range(offset, offset + pageSize - 1);
     if (error) throw error;
@@ -328,7 +329,7 @@ export async function getSceneByToken(token) {
 
   const { data, error } = await supabase
     .from('scenes')
-    .select('*, scene_items(*), scene_files(*), stand_presets(base_config, stand_preset_items(type, included, config)), salon_offers(metadata)')
+    .select('*, scene_items(*), scene_files(*), stand_presets(width_m, depth_m, base_config, stand_preset_items(item_uid, type, label, x, y, z, rotation, wall, included, config)), salon_offers(metadata)')
     .eq('share_token', token)
     .maybeSingle();
 
@@ -791,7 +792,7 @@ export async function setSceneExhibitorReadOnly(scene, locked) {
     .from('scenes')
     .update({ source_payload: sourcePayload, updated_at: new Date().toISOString() })
     .eq('id', scene.id)
-    .select('*, scene_items(*), scene_files(*), stand_presets(base_config, stand_preset_items(type, included, config)), salon_offers(metadata)')
+    .select('*, scene_items(*), scene_files(*), stand_presets(width_m, depth_m, base_config, stand_preset_items(item_uid, type, label, x, y, z, rotation, wall, included, config)), salon_offers(metadata)')
     .single();
 
   if (error) throw error;

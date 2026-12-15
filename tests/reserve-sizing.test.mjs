@@ -20,9 +20,11 @@ function runtime() {
     sceneOfferLabel: (scene) => scene.offer, scenePackBenefits: () => ({ mode: 'included' }),
     reserveRuleBandsForPack: () => siaeReserveRuleBands,
     assetUnitPrice: () => 0, findCatalogEntry: (entries, type) => entries.find((entry) => entry.type === type),
+    normalizePlacementRule: (rule) => typeof rule === 'string' ? { id: rule } : rule,
+    placementRuleFromId: (id) => ({ id, locked: true }),
     makeItem: (_type, _width, _depth, _layout, entry) => structuredClone(entry), constrainItem: (item) => item,
   });
-  for (const name of ['sceneReserveRules', 'normalizeReserveRules', 'activeReserveRule', 'normalizeComplementaryOptions', 'configuredReserveAssetTypes', 'configuredReserveOptionType', 'reserveAreaFromText', 'isReserveCatalogEntry', 'reserveRuleWithPackChoices', 'firstPriceValue', 'reserveOptionPrice', 'makeAutomaticReserveItems']) {
+  for (const name of ['hasOwn', 'normalizedItemText', 'reserveRearPlacement', 'sceneReserveRules', 'normalizeReserveRules', 'activeReserveRule', 'normalizeComplementaryOptions', 'configuredReserveAssetTypes', 'configuredReserveOptionType', 'reserveAreaFromText', 'isReserveCatalogEntry', 'reserveRuleWithPackChoices', 'firstPriceValue', 'reserveOptionPrice', 'makeAutomaticReserveItems']) {
     const start = source.indexOf(`function ${name}(`);
     vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), api);
   }
@@ -159,4 +161,22 @@ test('SIAE preserves explicit supplements and uses catalog differences for other
   assert.equal(medium.options.find(option => option.type === groups[1].type).price, 100);
   const large = api.reserveRuleWithPackChoices(rules.large, rules, catalog, 'Équipé');
   assert.equal(large.options.find(option => option.type === groups[0].type).price, 0);
+});
+
+test('SIAE uses the pack mapping before catalogue corner fallbacks and restores legacy choices by size', () => {
+  const api = runtime();
+  const catalog = ['droite', 'gauche', 'centre'].flatMap((side) => groups.slice(0, 3).map((entry, index) => ({
+    ...entry, type: `${entry.type}-${side}`, label: `Réserve ${index + 1} m² ${side} arrière`, dimensions: { packs: ['Équipé'] },
+  })));
+  for (const side of ['centre', 'gauche', 'droite']) {
+    const mapped = catalog.filter((entry) => entry.type.endsWith(side));
+    const rules = Object.fromEntries(['medium','large','extraLarge'].map((id, i) => [id, { id, includedType: mapped[i].type }]));
+    const choices = api.reserveRuleWithPackChoices(rules.medium, rules, catalog, 'Équipé');
+    assert.equal(choices.includedType, mapped[0].type);
+    assert.deepEqual(Array.from(choices.options, (option) => option.type), mapped.slice(1).map((entry) => entry.type));
+    assert.equal(api.configuredReserveOptionType(choices, 'group-reserve-3m2-droite'), mapped[2].type);
+    const [item] = api.makeAutomaticReserveItems(choices, mapped[1].type, catalog, 6, 4, 'back', 'Équipé');
+    assert.equal(item.type, mapped[1].type);
+    if (side === 'centre') assert.equal(item.placementRule.id, 'back-center');
+  }
 });
