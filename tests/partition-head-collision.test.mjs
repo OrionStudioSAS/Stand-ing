@@ -369,6 +369,9 @@ test('Head protection is symmetric and survives disabled normal collisions, but 
 test('Signature arch stops in contact with a head and can change to an available side wall', () => {
   const context = collisionContext();
   const original = { ...arch, options: { imageUrl: 'existing' } };
+  context.signatureArchCenterZ = .25;
+  loadFunction('signatureArchFootprintLocalZ', context);
+  loadFunction('signatureArchFootprintWorldCenter', context);
   const contact = context.dragSignatureArch(original, { x: 0.1, z: 0 }, [head], 4, 4, 'back');
   const headBox = context.partitionHeadPhysicalBox(head, [], 4, 4);
   const gap = headBox.minX - context.itemHardCollisionBox(contact, 0).maxX;
@@ -378,6 +381,16 @@ test('Signature arch stops in contact with a head and can change to an available
     const next = context.dragSignatureArch(original, { x, z: .5 }, [], 5, 5, 'u');
     const withPointer = context.dragSignatureArch(next, { x, z: .5, wallPointer: { x: x * 1.3, z: .5 } }, [], 5, 5, 'u');
     assert.equal(withPointer.options.signatureArchWall, side);
+    const direction = side === 'left' ? 1 : -1;
+    const front = context.rotatePoint(0, 1, -withPointer.rotation);
+    assert.equal(front.x, direction, 'Local front faces into the stand');
+    const box = context.itemHardCollisionBox(withPointer, 0);
+    assert.ok(Math.abs((side === 'left' ? box.minX : box.maxX) - direction * (-2.5 + .06)) < 1e-8, 'The arch remains flush with the wall');
+    const stripCenter = context.signatureArchFootprintWorldCenter(withPointer, .2, context.signatureArchFootprintLocalZ(withPointer));
+    assert.ok(Math.abs(stripCenter.x) < 1e-8, 'The carpet still extends across the stand');
+    assert.ok(Math.abs(stripCenter.z - (withPointer.z - direction * .2)) < 1e-8, 'An off-centre footprint rotates with the arch');
+    const totem = context.signatureArchTotemCollisionBox(withPointer, 0);
+    assert.ok(direction * ((totem.minX + totem.maxX) / 2 - withPointer.x) > 0, 'Totem collision is on the interior side');
     const returned = context.dragSignatureArch(withPointer, { x: 0, z: -2.2 }, [], 5, 5, 'u');
     assert.equal(returned.options.signatureArchWall, undefined);
   }

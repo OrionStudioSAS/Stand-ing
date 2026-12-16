@@ -87,6 +87,10 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
         useFrame(({scene}) => {
           const result = [];
           scene.traverse(node => {
+            if (node.userData.itemId === 'preset-included-arch') {
+              window.renderedArchDirection = node.localToWorld(new Vector3(0, 0, 1))
+                .sub(node.localToWorld(new Vector3())).x;
+            }
             if (!node.userData.itemId?.startsWith('auto-spot-')) return;
             let model = false;
             node.traverse(child => { if (/Real.*fixture.*model/i.test(child.name)) model = true; });
@@ -160,16 +164,22 @@ try {
   await page.getByRole('button', { name: 'Arche', exact: true }).click();
   const wallSelector = page.locator('.signature-arch-wall-choice');
   await wallSelector.getByRole('button', { name: 'Gauche', exact: true }).click();
-  await page.waitForFunction(() => window.savedLightingScene?.items.some(item => item.options?.signatureArchWall === 'left' && item.rotation === -90));
+  await page.waitForFunction(() => window.savedLightingScene?.items.some(item => item.options?.signatureArchWall === 'left' && item.rotation === 90));
   const lateral = await page.evaluate(() => ({
     scene: window.lightingState.items.find(item => item.id === 'preset-included-arch'),
     bat: window.lightingAdminItems(window.savedLightingScene).find(item => item.id === 'preset-included-arch'),
   }));
   assert.ok(Math.abs(lateral.scene.x - (-3 + .06 + 2.52 / 2)) < .001);
   assert.equal(lateral.bat.x, lateral.scene.x);
-  assert.equal(lateral.bat.rotation, -90);
+  assert.equal(lateral.bat.rotation, 90);
+  await page.waitForFunction(() => window.renderedArchDirection > .99);
   await wallSelector.getByRole('button', { name: 'Droite', exact: true }).click();
-  await page.waitForFunction(() => window.lightingState.items.some(item => item.options?.signatureArchWall === 'right' && item.rotation === 90));
+  await page.waitForFunction(() => window.savedLightingScene.items.some(item => item.options?.signatureArchWall === 'right' && item.rotation === -90));
+  await page.waitForFunction(() => window.renderedArchDirection < -.99);
+  await page.evaluate(() => { window.savedLightingScene.items.find(item => item.options?.signatureArchWall === 'right').rotation = 90; });
+  await page.getByRole('button', { name: 'Recharger test', exact: true }).click();
+  await page.waitForFunction(() => window.lightingState.items.some(item => item.options?.signatureArchWall === 'right' && item.rotation === -90));
+  assert.equal(await page.evaluate(() => window.lightingAdminItems(window.savedLightingScene).find(item => item.options?.signatureArchWall === 'right').rotation), -90);
   await page.getByRole('button', { name: 'Signature sans arche' }).click();
   await page.waitForFunction(type => window.lightingState?.items.some(item => item.type === type)
     && window.savedLightingScene?.options.signaturePresetArchInitialized, archType);

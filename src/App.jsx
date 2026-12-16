@@ -1560,7 +1560,8 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const hydratedItems = useMemo(() => resolveSurfaceAttachments(
     objectBankLoaded ? items.map((item) => {
       const hydrated = hydrateSceneItemFromCatalog(item, availableCatalog);
-      return electricalWallClearance(hydrated) || (isCeilingMountedItem(hydrated) && isHighSignageVisualItem(hydrated)) || ((isSmclPartitionHeadItem(hydrated) || siaePartitionHeadPlacementBounds(hydrated))
+      return (hydrated.options?.signatureArchWall && isSignatureArchItem(hydrated)) || electricalWallClearance(hydrated)
+        || (isCeilingMountedItem(hydrated) && isHighSignageVisualItem(hydrated)) || ((isSmclPartitionHeadItem(hydrated) || siaePartitionHeadPlacementBounds(hydrated))
         && isLockedPlacementRule(hydrated.placementRule))
         ? constrainItem(hydrated, width, depth, layout, genericCarpetFootprintEnabled) : hydrated;
     }) : items, true,
@@ -8387,8 +8388,9 @@ function dragSignatureArch(item, point, blockers, width, depth, layout) {
 function signatureArchSidePose(item, side, width, depth, layout) {
   if (!['left', 'right'].includes(side) || !availableWalls(layout).some((wall) => wall.id === side)
     || !signatureArchFitsDepth(item, width)) return null;
-  const rotation = side === 'left' ? -90 : 90;
-  const bounds = itemPlacementBounds({ ...item, rotation });
+  // Three.js turns the arch's local front (+Z) into the stand from either wall.
+  const rotation = side === 'left' ? 90 : -90;
+  const bounds = itemPlacementBounds({ ...item, rotation, options: { ...item.options, signatureArchWall: side } });
   const minZ = -depth / 2 + wallThickness - bounds.minZ;
   const maxZ = depth / 2 - bounds.maxZ;
   const oppositeWall = availableWalls(layout).some((wall) => wall.id === (side === 'left' ? 'right' : 'left'));
@@ -8418,6 +8420,11 @@ function signatureArchFootprintLocalZ(item = {}) {
   if (side === 'left') return -Number(item.x || 0);
   if (side === 'right') return Number(item.x || 0);
   return signatureArchCenterZ - Number(item.z || 0);
+}
+
+function signatureArchFootprintWorldCenter(item, localX, localZ) {
+  const offset = rotatePoint(localX, localZ, -Number(item.rotation || 0));
+  return { x: Number(item.x || 0) + offset.x, z: Number(item.z || 0) + offset.z };
 }
 
 function placeSignatureArchAgainstBackWall(item, items, width, depth) {
@@ -18815,11 +18822,9 @@ function withTechnicalOptionsMarker(items = [], scene = {}, catalogEntries = [])
           const contained = Boolean(options.technicalFloorType);
           const footprint = signatureArchFootprintDimensions(item, depth, width, contained);
           const localZ = contained && !item.options?.signatureArchWall ? -Number(item.z || 0) : signatureArchFootprintLocalZ(item);
-          const angle = Number(item.rotation || 0) * Math.PI / 180;
+          const center = signatureArchFootprintWorldCenter(item, footprint.centerX, localZ);
           return {
-            width: footprint.width, depth: footprint.depth,
-            x: Number(item.x || 0) + footprint.centerX * Math.cos(angle) + localZ * Math.sin(angle),
-            z: Number(item.z || 0) - footprint.centerX * Math.sin(angle) + localZ * Math.cos(angle),
+            width: footprint.width, depth: footprint.depth, ...center,
             rotation: Number(item.rotation || 0),
             color: item.options?.signatureArchColorHex || '#bebebe',
             colorName: item.options?.signatureArchColorName || '',
@@ -19354,8 +19359,9 @@ function technicalFloorFootprintRects(archItems = [], { width, depth, layout, fl
   return archItems.map((item) => {
     const footprint = signatureArchFootprintDimensions(item, depth, width, true);
     const lateral = Boolean(item.options?.signatureArchWall);
-    const centerX = Number(item.x || 0) + footprint.centerX;
-    const centerZ = Number(item.z || 0) + footprint.centerX * (item.options?.signatureArchWall === 'left' ? 1 : -1) - floorCenterZ;
+    const center = signatureArchFootprintWorldCenter(item, footprint.centerX, signatureArchFootprintLocalZ(item));
+    const centerX = center.x;
+    const centerZ = center.z - floorCenterZ;
     const rect = {
       id: String(item.id || ''),
       minX: lateral ? Math.max(bounds.minX, -width / 2) : Math.max(bounds.minX, centerX - footprint.width / 2),
