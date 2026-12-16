@@ -15210,7 +15210,7 @@ function AdminUsersView({ testMembers = new Set(), onTestMember, users: rawUsers
               const enabled = event.target.checked;
               setSaving(true); setError('');
               try { await onTestMember(userRow.email, enabled); } catch (problem) { setError(problem.message || 'Impossible de modifier le statut de test.'); } finally { setSaving(false); }
-            }} /> Membre test</label>}</span>
+            }} /> Test</label>}</span>
           </div>;
         }) : <div className="admin-empty-row">Aucun utilisateur pour ce filtre.</div>}
       </div></div>
