@@ -73,7 +73,7 @@ try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/admin`);
   const nav = page.getByRole('navigation', { name: 'Navigation admin' });
   await nav.getByRole('button', { name: 'Utilisateurs' }).click();
-  await page.getByRole('checkbox', { name: 'Membre test' }).check();
+  await page.getByRole('checkbox', { name: 'Test', exact: true }).check();
   await nav.getByRole('button', { name: 'Salons', exact: true }).click();
   await page.locator('.admin-salon-v2-card').filter({ hasText: 'Salon de vérification' }).getByRole('button', { name: 'Ouvrir', exact: true }).click();
   await page.getByLabel('Retrait des enseignes hautes (mm)').fill('750');
