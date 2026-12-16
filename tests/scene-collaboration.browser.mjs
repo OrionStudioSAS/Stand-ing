@@ -47,16 +47,6 @@ const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logL
         window.testUser = { id: 'guest', email: 'guest@example.test' };
         return { scene_token: scene.share_token };
       }
-      export async function openSceneInvitation(invite, hash) {
-        if (invite !== 'guest-link' || hash !== 'a'.repeat(56)) throw new Error('Ce lien a expiré ou a déjà été utilisé.');
-        window.testUser = { id: 'guest', email: 'guest@example.test' };
-        return { scene_token: scene.share_token };
-      }
-      export async function requestSceneInvitationLink(invite) {
-        if (invite !== 'guest-link') throw new Error('Unknown invite');
-        window.resentInvite = invite;
-        return { delivery: 'link' };
-      }
       export async function manageSceneCollaborators(id, action, details) {
         if (!['owner', 'admin'].includes(window.testUser?.id) || id !== scene.id) throw new Error('Access denied');
         if (action === 'list') return { members };
@@ -201,11 +191,19 @@ try {
   assert.equal(await designer.getByRole('region', { name: 'Ajouter des collaborateurs' }).count(), 0, 'Designer in read-only mode cannot manage invitations');
   await designer.close();
 
-  const openGuest = () => open('?invite=guest-link#invitation_auth=' + 'a'.repeat(56), '');
-  const guest = await open('?invite=guest-link&access=link#invitation_auth=' + 'a'.repeat(56), '');
+  const openGuest = async (suffix = '') => {
+    const page = await open('?invite=guest-link' + suffix, '');
+    await page.getByText('Un code de connexion vient de vous être envoyé.').waitFor();
+    assert.equal(await page.locator('.user-pill').count(), 0, 'Invitation alone must not open the scene');
+    assert.equal(await page.evaluate(() => window.requestedInvite), 'guest-link');
+    await page.getByRole('textbox', { name: 'Code de connexion' }).fill('123456');
+    await page.getByRole('button', { name: 'Accéder à ma configuration' }).click();
+    await page.locator('.user-pill').waitFor();
+    return page;
+  };
+  const guest = await openGuest('&access=link#invitation_auth=' + 'a'.repeat(56));
   await guest.locator('.user-pill').click();
-  assert.equal(new URL(guest.url()).hash, '', 'The credential is removed from the address bar');
-  assert.equal(await guest.evaluate(() => window.requestedInvite), undefined, 'No code request for a personal link');
+  assert.equal(new URL(guest.url()).hash, '', 'The legacy credential is removed from the address bar');
   assert.equal(await guest.getByRole('region', { name: 'Ajouter des collaborateurs' }).count(), 0);
   assert.equal(await guest.getByRole('button', { name: 'Inviter un collaborateur' }).count(), 0);
   await guest.getByRole('button', { name: /Mes informations/ }).click();
@@ -229,14 +227,8 @@ try {
   await validate(submitter);
   await submitter.close();
 
-  const expired = await open('?invite=guest-link&access=link#invitation_auth=' + 'b'.repeat(56), '');
-  await expired.getByText('Ce lien a expiré ou a déjà été utilisé.').waitFor();
-  assert.equal(await expired.getByRole('textbox', { name: 'Code de connexion' }).count(), 0);
-  await expired.getByRole('button', { name: 'Renvoyer le lien' }).click();
-  await expired.getByText('Un nouveau lien vous a été envoyé par e-mail.').waitFor();
-  assert.equal(await expired.evaluate(() => window.resentInvite), 'guest-link');
   assert.deepEqual(errors, []);
-  console.log('One-click invitations, expired link resend, invitation management and submission locks OK.');
+  console.log('Invitations with code, invitation management and submission locks OK.');
 } finally {
   await browser?.close();
   await server.close();

@@ -9,7 +9,7 @@ const api = vm.createContext({
   mondayColumnTextByTitle: (payload, titles) => payload?.column_values?.find((column) => titles.includes(column.title.toLowerCase()))?.text || '',
   mondayColumnTextAny: () => '',
 });
-for (const name of ['sceneHallLabel', 'adminSalonHallValue', 'adminSalonHallOptions', 'adminSalonFilterScenesByHall']) {
+for (const name of ['sceneHallLabel', 'adminSalonHallValue', 'compareAdminHalls', 'adminSalonHallOptions', 'adminSalonFilterScenesByHall']) {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0, name);
   vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), api);
@@ -61,4 +61,9 @@ test('the table filters before stand sorting, pagination and CSV export, and res
   assert.match(component, /setHallFilter\(''\), \[salon\.id\]/);
   assert.match(component, /\.\.\.sortedScenes\.map/);
   assert.match(component, /!sortedScenes\.length/);
+});
+
+test('exhibitor hall ordering puts numeric halls first and missing halls last', () => {
+  const input = ['b2', '__undefined__', '10', '7.10', 'a', '7.2', '2b', '2'];
+  assert.deepEqual(input.sort(api.compareAdminHalls), ['2', '2b', '7.2', '7.10', '10', 'a', 'b2', '__undefined__']);
 });

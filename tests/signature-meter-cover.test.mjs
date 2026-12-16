@@ -27,9 +27,9 @@ function runtime() {
   return api;
 }
 
-test('Signature gets exactly one white meter cover from 9 m2 to below 15 m2, but other packs and larger stands do not', () => {
+test('Signature gets exactly one white meter cover below 15 m2, and Équipé below 12 m2', () => {
   const api = runtime();
-  for (const width of [3, 4, 4.99]) {
+  for (const width of [2, 2.99, 3, 4, 4.99]) {
     const items = api.makeAutomaticMeterCoverItems('Signature', '', assets, width, 3, 'back');
     assert.equal(items.length, 1);
     assert.equal(items[0].type, 'cache-Blanc');
@@ -38,7 +38,8 @@ test('Signature gets exactly one white meter cover from 9 m2 to below 15 m2, but
     assert.equal(items[0].options.unitPrice, 0);
   }
   for (const pack of ['Confort', 'Prestige', 'Équipé', '']) assert.equal(api.makeAutomaticMeterCoverItems(pack, '', assets, 4, 3, 'u').length, 0);
-  for (const width of [5, 6, 0, 2, 2.99]) assert.equal(api.makeAutomaticMeterCoverItems('Signature', '', assets, width, 3, 'u').length, 0);
+  assert.equal(api.makeAutomaticMeterCoverItems('Équipé', '', assets, 3, 3, 'u').length, 1);
+  for (const width of [5, 6, 0]) assert.equal(api.makeAutomaticMeterCoverItems('Signature', '', assets, width, 3, 'u').length, 0);
 });
 
 test('meter covers stay in their configured corner or centre with 25mm clearance from the walls', () => {

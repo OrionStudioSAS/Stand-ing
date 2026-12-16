@@ -13,6 +13,7 @@ function mock(direct, fallback) {
   const calls = [];
   const api = vm.createContext({
     dbSceneToScene: row => row,
+    hangingSettingsBySalon: async () => new Map(),
     supabase: {
       from(table) {
         assert.equal(table, 'scenes');
@@ -33,10 +34,10 @@ test('draft or staff lookup uses direct access; locked exhibitor falls back to r
   const locked = { status: 'configured', client_status: 'configured', scene_items: [{ item_uid: 'chair' }] };
   const draft = { ...locked, status: 'created', client_status: 'draft' };
   const direct = mock({ data: draft }, null);
-  assert.equal(await direct.api.getSceneByToken('token'), draft);
+  assert.deepEqual({ ...await direct.api.getSceneByToken('token') }, { ...draft, hanging_setback_mm: undefined });
   assert.deepEqual(direct.calls, []);
   const readOnly = mock({ data: null }, { data: locked });
-  assert.equal(await readOnly.api.getSceneByToken('token'), locked);
+  assert.deepEqual({ ...await readOnly.api.getSceneByToken('token') }, { ...locked, hanging_setback_mm: undefined });
   assert.equal((await readOnly.api.getSceneExhibitorState({ id: 'scene' })).clientStatus, 'configured');
   assert.deepEqual(readOnly.calls, [{ p_share_token: 'token' }, { p_scene_id: 'scene' }]);
 });

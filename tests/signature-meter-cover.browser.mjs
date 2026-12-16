@@ -19,14 +19,22 @@ const reserve = { type: 'reserve-optional-1m2', label: 'Réserve 1m² arrière g
   } };
 assets.push(reserve);
 const reserveRule = { options: [{ type: reserve.type, label: reserve.label, price: 125 }] };
+const centralReserve = { ...reserve, type: 'reserve-central-1m2', label: 'Réserve 1m² centre arrière',
+  dimensions: { ...reserve.dimensions, placementRule: { id: 'back-center', locked: true },
+    children: [...reserve.dimensions.children.slice(2), { ...partition, z: .5, modelUrl: '/__meter-Blanc.obj' }],
+  },
+};
+assets.push(centralReserve);
 const original = { id: 'meter-cover-test', offer:'Signature', salon:'SITL test', project_name:'Cache compteur',
   client_status:'draft', dimensions:{ width:4, depth:3 }, layout:'back', items:[bins], options:{ledRailsEnabled:false}, source_payload:{reserveRules:{'signature-none':reserveRule}} };
 const equipped = { ...original, offer: 'Équipé', dimensions: { width: 3.5, depth: 3 }, source_payload: { reserveRules: { small: reserveRule } } };
+const equippedCentral = { ...equipped, dimensions: { width: 5, depth: 3 },
+  source_payload: { reserveRules: { medium: { includedType: centralReserve.type } } } };
 const harness = `
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfiguratorApp, PresetSceneEditor, sceneAllAdminItems, sceneAdminCatalog } from '/src/__meter-cover-app.jsx';
-const original = ${JSON.stringify(original)}, assets = ${JSON.stringify(assets)}, equipped = ${JSON.stringify(equipped)};
+const original = ${JSON.stringify(original)}, assets = ${JSON.stringify(assets)}, equipped = ${JSON.stringify(equipped)}, equippedCentral = ${JSON.stringify(equippedCentral)};
 const salon = { name:'SITL test' }, offer = { name:'Signature' }, preset = { id:'meter-pack', base_config:{} };
 const rememberDraft = (_id, draft) => { window.lastDraft = draft; };
 window.rebuildForBat = (scene) => sceneAllAdminItems(scene, sceneAdminCatalog(assets, scene));
@@ -39,6 +47,7 @@ function Test() {
     {['left','right','back','u'].map((layout) => <button key={layout} onClick={() => { setScene({...original, options:window.savedScene?.options || original.options, layout}); setRevision((n)=>n+1); }}>{layout}</button>)}
     <button onClick={() => { setScene({...original, dimensions:{width:5,depth:3}}); setRevision((n)=>n+1); }}>15 m2</button>
     <button onClick={() => { window.savedScene = null; setScene(equipped); setRevision((n)=>n+1); }}>Équipé 10.5 m2</button>
+    <button onClick={() => { window.savedScene = null; setScene(equippedCentral); setRevision((n)=>n+1); }}>Équipé centre arrière</button>
     <button onClick={() => setReadOnly((value)=>!value)}>Lecture seule</button>
     <button onClick={() => setPack(true)}>Apercu pack</button>
   </div>{pack ? <PresetSceneEditor salon={salon} offer={offer} preset={preset} assets={assets} initialDraft={{dimensions:original.dimensions,layout:'u',items:[],options:{signatureMeterCoverType:assets[1].type}}} onDraftChange={rememberDraft} />
@@ -50,6 +59,14 @@ const probe = `
   useFrame(({scene,camera,gl}) => {
     window.renderedMeterModels = [];
     scene.traverse((node) => { if (/^Meter(Blanc|Noir)$/.test(node.name)) window.renderedMeterModels.push(node.name); });
+    const reserve = items.find(item => item.type === 'reserve-central-1m2');
+    if (reserve) {
+      const rect = gl.domElement.getBoundingClientRect();
+      window.reserveDragPoints = [0, .45].map(dx => {
+        const p = new Vector3(reserve.x + dx + cameraPivot[0], .38, reserve.z + .75 + cameraPivot[2]).project(camera);
+        return { x: rect.left + (p.x + 1) * rect.width / 2, y: rect.top + (1 - p.y) * rect.height / 2 };
+      });
+    } else window.reserveDragPoints = null;
     const item = items.find((candidate) => candidate.autoMeterCover);
     if (!item) { window.meterPoint = null; return; }
     const point = new Vector3(item.x+cameraPivot[0],0.375,item.z+cameraPivot[2]).project(camera);
@@ -96,7 +113,7 @@ let browser;
 try {
   await server.listen(); browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
-  const errors=[]; page.on('pageerror',(error)=>errors.push(error.message));
+  const errors=[]; page.on('pageerror',(error)=>{ errors.push(error.message); console.error(error); });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__meter-cover-test__`);
   await page.waitForFunction(()=>window.meterItems?.length===1&&window.renderedMeterModels?.includes('MeterBlanc')&&window.meterPoint);
   const clickCover = async () => { const point=await page.evaluate(()=>window.meterPoint); await page.mouse.click(point.x,point.y); };
@@ -129,7 +146,10 @@ try {
   }
   const checkReserveSwitch = async (restoredType) => {
     await page.getByRole('button', { name: /^Réserve/ }).click();
-    await page.locator('.reserve-choice-card').click();
+    const meterChoice = page.locator('.reserve-choice-card').filter({ hasText: 'Cache compteur' });
+    assert.match(await meterChoice.innerText(), /Inclus/);
+    assert.equal(await page.locator('.reserve-choice-card').count(), 2);
+    await page.locator('.reserve-choice-card').filter({ hasText: /Réserve\s+1 m²/ }).click();
     await page.waitForFunction(type => window.reserveItems?.[0]?.type === type && window.meterItems?.length === 0
       && window.savedScene?.options.reserveOptionType === type, reserve.type);
     const bat = () => page.evaluate(() => window.rebuildForBat(window.savedScene).filter(item => item.autoMeterCover || item.autoReserve).map(item => item.type));
@@ -141,9 +161,9 @@ try {
     assert.equal(parkedBin.scene.options?.reserveContent, true, 'The included bin is moved into the reserve');
     assert.equal(parkedBin.scene.x, parkedBin.bat.x);
     assert.equal(parkedBin.scene.z, parkedBin.bat.z);
-    await page.locator('.reserve-remove-button').click();
+    await meterChoice.click();
     await page.waitForFunction(type => window.reserveItems?.length === 0 && window.meterItems?.[0]?.type === type
-      && window.savedScene?.options.reserveOptionType === '__none__', restoredType);
+      && window.savedScene?.options.reserveOptionType === '', restoredType);
     assert.deepEqual(await bat(), [restoredType]);
     assert.equal(await page.evaluate(() => window.binItem.x), bins.x, 'Removing the reserve restores the original bin position');
   };
@@ -156,6 +176,21 @@ try {
   await page.getByRole('button',{name:'Équipé 10.5 m2',exact:true}).click();
   await page.waitForFunction(() => window.meterItems?.[0]?.type === 'asset-cache-compteur-blanc');
   await checkReserveSwitch(assets[0].type);
+  await page.getByRole('button', { name: 'Équipé centre arrière' }).click();
+  await page.waitForFunction(() => window.reserveDragPoints && window.binItem?.options?.reserveContentId === window.reserveItems?.[0]?.id
+    && window.renderedMeterModels?.includes('MeterBlanc'));
+  const originalPose = await page.evaluate(() => ({ x: window.reserveItems[0].x, z: window.reserveItems[0].z }));
+  await page.waitForTimeout(900); // Let the configurator entrance animation finish before aiming at the reserve.
+  const [start, end] = await page.evaluate(() => window.reserveDragPoints);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 14 });
+  await page.mouse.up();
+  await page.waitForFunction(x => window.savedScene?.options?.reserveItemOverrides?.['auto-reserve-medium']?.x > x + .2, originalPose.x);
+  const moved = await page.evaluate(() => window.reserveItems[0]);
+  assert.equal(moved.z, originalPose.z);
+  await page.getByRole('button', { name: 'Reouvrir', exact: true }).click();
+  await page.waitForFunction(x => Math.abs(window.reserveItems?.[0]?.x - x) < .001, moved.x);
   await page.getByRole('button',{name:'Apercu pack',exact:true}).click();
   await page.waitForFunction(()=>window.previewMeterItems?.length===1&&window.previewMeterItems[0].type==='asset-cache-compteur-noir');
   assert.equal(await page.evaluate(()=>window.lastDraft.options.signatureMeterCoverType),assets[1].type);

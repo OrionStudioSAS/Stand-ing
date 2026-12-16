@@ -63,7 +63,12 @@ test('Signature offers configured reserves without inventing a surcharge', () =>
     assert.equal(api.reserveRuleWithPackChoices(baseRule, rules, groups, 'Confort'), baseRule);
   }
   const noReserve = { id: 'signature-none', includedType: '', options: [] };
-  assert.equal(api.reserveRuleWithPackChoices(noReserve, rules, groups, 'Signature'), noReserve);
+  const smallSignature = api.reserveRuleWithPackChoices(noReserve, rules, groups, 'Signature');
+  assert.equal(smallSignature.meterCoverIncluded, true);
+  assert.deepEqual(Array.from(smallSignature.options, (option) => option.type), [groups[0].type]);
+  const smallEquipped = api.reserveRuleWithPackChoices({ id: 'small', options: [{ type: groups[0].type, price: 99 }, { type: groups[1].type }] }, { medium: { includedType: groups[0].type } }, groups, 'Équipé');
+  assert.equal(smallEquipped.meterCoverIncluded, true);
+  assert.deepEqual(Array.from(smallEquipped.options, (option) => [option.type, option.price]), [[groups[0].type, 99]]);
   assert.equal(JSON.stringify({ rules, groups }), before);
 });
 

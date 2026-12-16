@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
   if (!invitation) return json({ error: "Trois collaborateurs maximum par scène." }, 409);
 
   try {
-    await sendSceneInvitationLink(admin, invitation, scene, body.language);
+    await sendSceneInvitationLink(invitation, scene, body.language);
   } catch (error) {
     console.error("Scene invitation delivery failed", error);
     await admin.from("scene_collaborators").delete().eq("id", invitation.id).is("accepted_at", null);

@@ -1,3 +1,4 @@
+import { squareHangingSignSize, hangingSetbackMeters } from '../src/backofficeProduction.js';
 import { reserveDoorCoverSurfaces } from '../src/reserveDoorCover.js';
 import { electricalWallClearance, electricalClearanceRect, applyElectricalClearance } from '../src/electricalClearance.js';
 import { Box3, Matrix4, Vector3 } from 'three';
@@ -17,7 +18,7 @@ function loadFunction(name, context) {
 }
 
 function collisionContext() {
-  const context = vm.createContext({ reserveDoorCoverSurfaces, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, signatureArchVariant, isSignatureLedArch, signatureArchFitsDepth,
+  const context = vm.createContext({ squareHangingSignSize, hangingSetbackMeters, reserveDoorCoverSurfaces, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, signatureArchVariant, isSignatureLedArch, signatureArchFitsDepth,
     collisionPadding: 0,
     automaticMeterCoverItems: [],
     wallThickness: 0.06,
@@ -33,7 +34,8 @@ function collisionContext() {
     signatureArchTotemDepth: 0.55,
     ceilingObjectEdgeInset: 0.5,
     isCeilingMountedItem: (item) => Boolean(item?.dimensions?.ceilingMounted),
-    isCountertopAccessory: () => false,
+    groupChildRenderY: item => item.y || 0,
+    isWallTopSnapItem: () => false,
     isPosterItem: () => false,
     isSignaturePackLabel: (label) => label === 'Signature',
     inferredAssetModelSize: () => [0.7, 0.7, 0.7],
@@ -53,14 +55,15 @@ function collisionContext() {
     'smclPartitionHeadPlacementBounds', 'siaePartitionHeadPlacementBounds', 'itemPlacementBoundsOverride', 'itemGroupBounds',
     'childrenBounds', 'itemGroupSize', 'rotatePoint', 'itemPlacementBounds',
     'itemHardCollisionBox', 'boxesOverlap', 'itemCollisionEnabled', 'itemCollisionBox',
-    'signatureArchTotemCollisionBox', 'collidesWithReserveProtectedArea',
+    'signatureArchTotemCollisionBox', 'collidesWithReserveProtectedArea', 'isReserveBinItem', 'reserveInteriorItemFits', 'isReserveInteriorItem', 'isReserveDoorChild', 'isCountertopAccessory', 'floorItemBaseY',
+    'hasReserveShelfHeightSeparation', 'isOpenReserveShelf', 'reserveShelfIntersects', 'reserveShelfGeometry',
     'wallMountedNormalOffset', 'wallMountedItemRotation', 'screenWorldPosition',
     'wallItemAxisBounds', 'wallItemMetrics', 'wallItemCollisionBox',
     'wallCoverPartitionHeadBlocker', 'wallMountedBlocker',
     'wallItemAxisRange', 'smclPartitionHeadWallAxis', 'applyWallPlacementRule',
     'partitionHeadModelBounds', 'partitionHeadPhysicalBox', 'partitionHeadBatPictoFrame', 'technicalPartitionHeadPose', 'collidesWithPartitionHeads',
     'collidesWithScene', 'horizontalLedWallFootprint', 'isObjectWallId', 'signatureArchWallX', 'signatureArchBackWallZ',
-    'placeSignatureArchAgainstBackWall', 'resolveSignatureLedArchPlacements', 'isTransformPatch', 'standFloorBounds', 'itemAllowedRegion', 'insetRect', 'ceilingPlacementRegions',
+    'placeSignatureArchAgainstBackWall', 'signatureArchSidePose', 'placeSignatureArchAlongSide', 'dragSignatureArch', 'closestUnblockedDrag', 'resolveSignatureLedArchPlacements', 'isTransformPatch', 'standFloorBounds', 'itemAllowedRegion', 'insetRect', 'ceilingPlacementRegions',
     'sideWallLength', 'sideWallStartZ', 'sideWallEndZ', 'sideWallCenterZ', 'wallAxisLimits',
     'freeWallIntervals', 'wallCoverSurfaceOptions', 'wallCoverDisplaySegments', 'wallCoverDisplayIntervals',
     'wallCoverDisplayBlockers', 'wallCoverSegmentFromInterval', 'wallCoverSegmentId',
@@ -363,27 +366,38 @@ test('Head protection is symmetric and survives disabled normal collisions, but 
   assert.equal(context.collidesWithPartitionHeads(reserve, [{ ...head, id: reserve.id }], null, 4, 4), false);
 });
 
-test('Signature arch dragging rejects a head overlap, preserves visuals, and keeps 25 cm back-wall movement', () => {
+test('Signature arch stops in contact with a head and can change to an available side wall', () => {
   const context = collisionContext();
-  let items = [{ ...arch, options: { imageUrl: 'existing' } }];
-  Object.assign(context, {
-    sceneItems: items, automaticReserveItems: [], automaticPartitionHeadItems: [head],
-    width: 4, depth: 4, readOnly: false, effectiveAdminViewer: false, isSignatureStand: true,
-    itemSystemTransformLocked: () => false, itemRotationLocked: () => false,
-    setItems: (update) => { items = update(items); context.sceneItems = items; },
-  });
-  const start = source.indexOf('  const updateItem = (id, patch) => {');
-  const end = source.indexOf('    const autoLedItem =', start);
-  vm.runInContext(`${source.slice(start, end)}\n};`, context);
-  vm.runInContext("updateItem('arch', { x: 0.01 })", context);
-  assert.equal(items[0].x, -0.5, 'An overlapping drag retains the previous valid position');
-  vm.runInContext("updateItem('arch', { x: -0.26, z: 99 })", context);
-  assert.equal(items[0].x, -0.25);
-  assert.ok(Math.abs(items[0].z + 0.74) < 1e-9);
-  assert.equal(items[0].options.imageUrl, 'existing');
-  items[0].x = 0;
-  vm.runInContext("updateItem('arch', { options: { imageUrl: 'new' } })", context);
-  assert.equal(items[0].options.imageUrl, 'new', 'Old scenes can still edit visuals even with an existing overlap');
+  const original = { ...arch, options: { imageUrl: 'existing' } };
+  const contact = context.dragSignatureArch(original, { x: 0.1, z: 0 }, [head], 4, 4, 'back');
+  const headBox = context.partitionHeadPhysicalBox(head, [], 4, 4);
+  const gap = headBox.minX - context.itemHardCollisionBox(contact, 0).maxX;
+  assert.ok(gap >= 0 && gap < .0001, `Gap at head: ${gap}`);
+  assert.equal(contact.options.imageUrl, 'existing');
+  for (const [x, side] of [[-1.8, 'left'], [1.8, 'right']]) {
+    const next = context.dragSignatureArch(original, { x, z: .5 }, [], 5, 5, 'u');
+    const withPointer = context.dragSignatureArch(next, { x, z: .5, wallPointer: { x: x * 1.3, z: .5 } }, [], 5, 5, 'u');
+    assert.equal(withPointer.options.signatureArchWall, side);
+    const returned = context.dragSignatureArch(withPointer, { x: 0, z: -2.2 }, [], 5, 5, 'u');
+    assert.equal(returned.options.signatureArchWall, undefined);
+  }
+  assert.equal(context.dragSignatureArch(original, { x: -1.9, z: .5 }, [], 4, 4, 'back').options.signatureArchWall, undefined);
+});
+
+test('A bin may fit inside a reserve, but not through its wall or on top of contents', () => {
+  const context = collisionContext();
+  const room = { ...reserve, x: 0, z: 0, isGroup: true, children: [
+    { label: 'Cloison', x: -.47, dimensions: { size: [.06, 2.5, 1] } },
+    { label: 'Cloison', x: .47, dimensions: { size: [.06, 2.5, 1] } },
+    { label: 'Cloison', z: -.47, dimensions: { size: [1, 2.5, .06] } },
+    { label: 'Cloison', z: .47, dimensions: { size: [1, 2.5, .06] } },
+    { label: 'Meuble', x: .3, dimensions: { size: [.2, 1, .2] } },
+  ] };
+  const bin = { id: 'bin', label: 'Corbeille', x: 0, z: 0, dimensions: { size: [.2, .4, .2] } };
+  assert.equal(context.collidesWithScene(bin, [room], bin.id, 4, 4), false);
+  assert.equal(context.collidesWithScene({ ...bin, x: .47 }, [room], bin.id, 4, 4), true);
+  assert.equal(context.collidesWithScene({ ...bin, x: .3 }, [room], bin.id, 4, 4), true);
+  assert.equal(context.collidesWithScene({ ...bin, label: 'Chaise' }, [room], bin.id, 4, 4), true);
 });
 
 test('TEST JULIEN L 2: a model-less variant is not a blocker, but real furniture still is', () => {
@@ -443,6 +457,14 @@ test('high signs stay 50 cm back from all four stand edges, regardless of walls'
     assert.ok(Math.abs(region.maxZ - .5) < 1e-9, layout);
     assert.equal(context.ceilingPlacementRegions(1.5, 2.5, layout, bounds, true).length, 0);
   }
+  for (const size of [1, 2]) {
+    const sign = { label: `Enseigne Haute ${size}m`, rotation: 0, dimensions: { size: [.2, 1, .3], ceilingMounted: true } };
+    const physical = context.itemPlacementBounds(sign);
+    assert.deepEqual({ ...physical }, { minX: -size / 2, maxX: size / 2, minZ: -size / 2, maxZ: size / 2 });
+    const [region] = context.ceilingPlacementRegions(4, 4, 'u', physical, true, .75);
+    assert.ok(Math.abs(region.maxX - (1.25 - size / 2)) < 1e-9);
+    assert.equal(region.maxX, region.maxZ);
+  }
   const square = context.itemPlacementBounds({ ...sign, rotation: 0, dimensions: { size: [2, 1, 2], ceilingMounted: true } });
   const [exactFit] = context.ceilingPlacementRegions(3, 3, 'u', square, true);
   assert.deepEqual({ ...exactFit }, { minX: 0, maxX: 0, minZ: 0, maxZ: 0 });
@@ -501,13 +523,14 @@ test('Automatic back-wall reserves cannot be moved into a full head', () => {
     width: 4, depth: 4, layout: 'back', genericCarpetFootprintEnabled: false,
     readOnly: false, effectiveAdminViewer: false, isSignatureStand: false,
     itemSystemTransformLocked: () => true, canApplyAutomaticReservePatch: () => true,
-    itemRotationLocked: () => false, stableCartValue: JSON.stringify,
+    itemRotationLocked: () => false, itemUserLocked: (item) => item.userLocked, stableCartValue: JSON.stringify,
     automaticReserveBackWallCandidate: (item, patch) => ({ ...item, ...patch }),
     pickReserveItemOverride: (item) => ({ x: item.x, z: item.z }),
     setReserveItemOverrides: (update) => { overrides = update(overrides); },
   });
   loadFunction('isSameSceneTransform', context);
-  const start = source.indexOf('  const updateItem = (id, patch) => {');
+  loadFunction('resolveAutomaticReserveBackWallDrag', context);
+  const start = source.indexOf('  const updateItem = (id, patch, dragging = false) => {');
   const end = source.indexOf('    setItems((current) => {\n      const parkedBins', start);
   vm.runInContext(`${source.slice(start, end)}\n};`, context);
   vm.runInContext("updateItem('reserve', { x: 0.3 })", context);
@@ -582,4 +605,80 @@ test('fixed Signature heads meet the exact wall end instead of the 10cm accessor
     assert.ok(Math.abs(placed.x + bounds.max - limits.max) < 1e-9, 'No artificial gap beyond the 50cm head');
     if (depth === 3) assert.equal(placed.x, 1.31);
   }
+});
+
+test('Legacy draft seats are repaired without preset-size metadata; confirmed scenes remain unchanged', () => {
+  const context = collisionContext();
+  Object.assign(context, {
+    isIncludedSceneItem: (item) => item.included,
+    isHiddenIncludedCounterItem: () => false,
+    isWoodReceptionDeskItem: (item) => item.id === 'counter',
+    itemPlacementLocked: () => false,
+    itemUserLocked: (item) => item.userLocked,
+    itemSystemTransformLocked: () => false,
+    placementRegions: () => [{ minX: -2, maxX: 2, minZ: -2, maxZ: 2 }],
+    placeItemInFreeSpot(item, blockers, width, depth, layout) {
+      assert.equal(context.collidesWithScene(item, blockers, item.id, width, depth), true);
+      const next = { ...item, z: .7 };
+      assert.equal(context.collidesWithScene(next, blockers, item.id, width, depth), false);
+      return next;
+    },
+  });
+  loadFunction('fitGeneratedPresetFurniture', context);
+  const items = [
+    { id: 'counter', included: true, x: 0, z: 0, dimensions: { size: [1, 1, .6], collisionEnabled: false } },
+    { id: 'seat', label: 'Tabouret', included: true, x: 0, z: 0, dimensions: { size: [.4, .8, .4] },
+      options: { presetPositionResolved: true } },
+    { id: 'added-seat', label: 'Tabouret', x: 1.5, z: 0, dimensions: { size: [.4, .8, .4] } },
+  ];
+  const repaired = context.fitGeneratedPresetFurniture(items, [], { client_status: 'draft' }, 4, 4, 'back');
+  assert.equal(repaired[0], items[0]);
+  assert.equal(repaired[1].z, .7);
+  assert.equal(repaired[2], items[2]);
+  assert.equal(context.fitGeneratedPresetFurniture(repaired, [], { client_status: 'draft' }, 4, 4, 'back'), repaired);
+  assert.equal(context.fitGeneratedPresetFurniture(items, [], { client_status: 'configured' }, 4, 4, 'back'), items);
+});
+
+test('Reserve appliances fit at floor level; only the 140 L fridge fits beneath the shelf', () => {
+  const context = collisionContext();
+  const room = {
+    ...reserve, id: 'auto-reserve-medium', x: 0, z: 0, autoReserve: true, isGroup: true,
+    children: [
+      { label: 'Cloison', x: -.53, dimensions: { size: [.06, 2.5, 1.06] } },
+      { label: 'Cloison', x: .53, dimensions: { size: [.06, 2.5, 1.06] } },
+      { label: 'Cloison', z: -.53, dimensions: { size: [1.06, 2.5, .06] } },
+      { label: 'Cloison', z: .53, dimensions: { size: [1.06, 2.5, .06] } },
+      { id: 'shelves', label: 'Bloc 3 Étagères + Multiprise', z: -.32, dimensions: { size: [.95, 1.84, .33] } },
+    ],
+  };
+  Object.assign(context, { isWallTopSnapItem: () => false, clamp: (v, min, max) => Math.min(max, Math.max(min, v)) });
+  for (const name of ['isStorageCabinetSceneItem', 'canSupportCountertopAccessory', 'reserveShelfSupports', 'accessoryFitsSurface',
+    'fitsCountertopSupport', 'countertopSupportTop', 'snapCoffeeToReserveShelf', 'detachCountertopAccessory', 'placeCountertopAccessory', 'resolveSurfaceAttachments']) loadFunction(name, context);
+  const lowFridge = { id: 'fridge', type: 'asset-frigo-140l', label: '140 L', x: 0, z: -.17,
+    dimensions: { size: [.63, .86, .56] } };
+  const highFridge = { ...lowFridge, dimensions: { size: [.63, 1.10, .56] } };
+  const fountain = { id: 'water', label: 'Fontaine à eau', x: 0, z: .24, dimensions: { size: [.50, 1.6, .42] } };
+  const coffee = { id: 'coffee', label: 'Machine à café', x: 0, z: -.32, dimensions: { size: [.5, .25, .32] } };
+  const blocked = (item, blockers = [room]) => context.collidesWithScene(item, blockers, item.id, 4, 4);
+
+  assert.equal(blocked(lowFridge), false);
+  assert.equal(blocked(highFridge), true);
+  assert.equal(blocked({ ...lowFridge, x: .21 }), true, 'Cannot pass through the side wall');
+  assert.equal(blocked(fountain), false);
+  assert.equal(blocked({ ...fountain, z: -.14 }), true, 'Tall object cannot pass through the shelf');
+  const onFloor = context.placeCountertopAccessory({ ...coffee, z: .21 }, [room]);
+  assert.equal(onFloor.y, 0);
+  assert.equal(blocked(onFloor), false);
+  assert.equal(blocked(onFloor, [room, fountain]), true, 'Other equipment still blocks floor placement');
+
+  const onShelf = context.placeCountertopAccessory({ ...coffee, z: -.30 }, [room]);
+  assert.equal(onShelf.z, coffee.z);
+  assert.equal(onShelf.y, .9415);
+  assert.equal(blocked(onShelf, [room, lowFridge]), false, 'Coffee can sit above the fridge');
+  assert.equal(context.placeCountertopAccessory({ ...coffee, dimensions: { size: [.5, .25, .35] } }, [room]).y, 0);
+  assert.equal(context.resolveSurfaceAttachments([onShelf], true)[0], onShelf, 'Hydration preserves placement until the reserve is assembled');
+  const [moved] = context.resolveSurfaceAttachments([onShelf, { ...room, x: 1 }]);
+  assert.equal(moved.x, 1);
+  assert.equal(moved.y, .9415);
+  assert.equal(context.resolveSurfaceAttachments([moved])[0].surfaceHostId, null);
 });

@@ -9,7 +9,7 @@ const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 function runtime() {
   const api = vm.createContext({ refreshReserveDoorCoverChild, isReserveSceneItem: (item) => /reserve|réserve/i.test(item.label || item.type), upgradeLegacySignatureArch,
     Layers: null, wallThickness: 0.06,
-    isCeilingMountedItem: () => false, itemPlacementBoundsOverride: () => null,
+    isCeilingMountedItem: () => false, isHighSignageVisualItem: () => false, itemPlacementBoundsOverride: () => null,
     itemDefaultSize: (item) => item.dimensions.size, effectivePlacementRule: () => null,
     computeGroupSize: () => [2, 2.5, 1],
     findCatalogEntry: (entries, type) => entries.find((entry) => entry.type === type),

@@ -258,7 +258,7 @@ function technicalSvgPictoDescriptor(item = {}, entry = {}, catalog = []) {
   const paintKey = fillOpacity ? `${baseKey}|fill-opacity:${fillOpacity}` : baseKey;
   const key = electricalPictos.length ? `${paintKey}|electric:${JSON.stringify(electricalPictos)}` : paintKey;
   // These models have their doors on local -Z, while their BAT drawings put the doors at the bottom.
-  const rotationOffset = isTechnicalShelfBlock(item, variantEntry || entry)
+  const rotationOffset = (isTechnicalShelfBlock(item, variantEntry || entry) && !isTechnicalRearRightReserveChild(item))
     || /^asset-banque-accueil-(?:bois-(?:1|1-5|2)m|blanc-0-5m)-signa(?:-|$)/.test(variantType || '') ? 180 : 0;
   return { key, url, sourceColor, targetColor, targetImageUrl, electrical, electricalPictos, rotationOffset, fillOpacity };
 }
@@ -854,6 +854,12 @@ function technicalAssetName(item = {}, entry = {}) {
 
 function isTechnicalShelfBlock(item, entry) {
   return /\bbloc\s+3\s+etageres\b/.test(technicalAssetName(item, entry));
+}
+
+function isTechnicalRearRightReserveChild(item = {}) {
+  const parent = normalizeTechnicalText(`${item.groupLabel || ''} ${item.groupType || ''}`).replace(/[-_]+/g, ' ');
+  return Boolean(item.groupId) && parent.includes('reserve')
+    && (item.groupPlacement === 'back-right' || /(?:arriere|fond) droite/.test(parent));
 }
 
 function isTechnicalElectricalCabinet(item, entry) {
@@ -1453,7 +1459,7 @@ function technicalHeadSide(item = {}) {
 
 function technicalVisualStatus(pending = false, hasImage = false, imageName = '') {
   if (hasImage && !pending) return `Visuel fourni${imageName ? ` : ${imageName}` : ''}`;
-  if (pending) return 'En attente - visuel à fournir plus tard';
+  if (pending) return 'Visuel manquant';
   return 'Visuel manquant';
 }
 
@@ -2237,6 +2243,9 @@ function flattenTechnicalItems(items, catalog) {
         },
         groupId: item.id,
         groupLabel: parentLabel,
+        groupType: item.type,
+        groupPlacement: item.placementRule?.id || item.dimensions?.placementRule?.id || item.placementRule,
+
         surfaceHostId: child.surfaceHostId || item.surfaceHostId,
       };
     });

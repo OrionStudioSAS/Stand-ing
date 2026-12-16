@@ -170,10 +170,10 @@ test('Signature arch back touches the wall while its carpet strip spans the stan
   assert.ok(Math.abs(arch.z + context.signatureArchFootprintLocalZ(arch) - 0.25) < 1e-9);
   assert.ok(Math.abs(0.25 - 4.5 / 2 - (-2)) < 1e-9);
   assert.ok(Math.abs(0.25 + 4.5 / 2 - 2.5) < 1e-9);
-  assert.match(appSource, /isSignatureArchItem\(dragged\)[\s\S]*updateItem\(draggingId, \{ x: dragCoordinate\(point\.x\) \}\)/);
+  assert.match(appSource, /isSignatureArchItem\(dragged\)[\s\S]*updateItem\(draggingId, \{ archDragPoint: point \}\)/);
 });
 
-test('Signature arch moves in 25 cm steps along the back wall without changing its visuals', () => {
+test('Signature arch moves continuously along the back wall without changing its visuals', () => {
   const arch = { id: 'arch', x: 0.13, z: 0, options: { imageUrl: 'existing-visual' } };
   let items = [arch, { id: 'chair', x: 0.18 }];
   const context = vm.createContext({ isSignatureLedArch,
@@ -196,22 +196,27 @@ test('Signature arch moves in 25 cm steps along the back wall without changing i
     collidesWithScene: () => false,
     width: 4,
     depth: 4,
+    layout: 'back',
+    availableWalls: () => [{ id: 'back' }],
+    signatureArchFitsDepth: () => true,
     setItems: (update) => { items = update(items); },
   });
   loadFunction('signatureArchWallX', context);
   loadFunction('signatureArchBackWallZ', context);
-  for (const [input, expected] of [[0.11, 0], [0.14, 0.25], [0.39, 0.5], [-0.14, -0.25], [-0.39, -0.5]]) {
+  loadFunction('dragSignatureArch', context);
+  loadFunction('closestUnblockedDrag', context);
+  for (const [input, expected] of [[0.11, 0.11], [0.14, 0.14], [0.39, 0.39], [-0.14, -0.14], [-0.39, -0.39]]) {
     assert.ok(Math.abs(context.signatureArchWallX(input, arch, 4) - expected) < 1e-9);
   }
   assert.equal(context.signatureArchWallX(99, arch, 4), 1.44);
   assert.equal(context.signatureArchWallX(-99, arch, 4), -1.44);
   assert.equal(context.signatureArchWallX(0.5, arch, 0.8), arch.x);
 
-  const start = appSource.indexOf('  const updateItem = (id, patch) => {');
+  const start = appSource.indexOf('  const updateItem = (id, patch, dragging = false) => {');
   const end = appSource.indexOf('    const autoLedItem =', start);
   vm.runInContext(`${appSource.slice(start, end)}\n};`, context);
-  vm.runInContext("updateItem('arch', { x: 0.39, z: 99 })", context);
-  assert.equal(items[0].x, 0.5);
+  vm.runInContext("updateItem('arch', { archDragPoint: { x: 0.39, z: 99 } })", context);
+  assert.equal(items[0].x, 0.39);
   assert.ok(Math.abs(items[0].z - (-2 + 0.06 + 0.6)) < 1e-9);
   assert.equal(items[0].rotation, 0);
   assert.equal(items[0].rotationLocked, true);

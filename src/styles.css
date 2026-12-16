@@ -16456,3 +16456,29 @@ img.asset-thumb {
   color: #1f5db4;
   background: #e9f2ff;
 }
+
+.admin-test-member { display: inline-flex; gap: .35rem; align-items: center; white-space: nowrap; font-size: .75rem; }
+.admin-hanging-setback { margin: 1rem 0; align-items: end; }
+.admin-hanging-setback p { margin: 0; font-size: .8rem; }
+.admin-bat-feedback { display: grid; gap: .7rem; }
+.admin-bat-feedback-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 1rem; background: #fff; border: 1px solid #dce5ef; border-radius: .65rem; }
+.admin-bat-feedback-row small { display: block; color: #53647b; padding-top: .2rem; }
+.admin-bat-feedback-row p { margin: .45rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-bat-feedback-actions { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: .5rem; }
+.admin-bat-feedback-overlay { position: fixed; inset: 0; z-index: 3100; display: grid; place-items: center; background: #14283b85; padding: 1rem; }
+.admin-bat-feedback-dialog { background: #f8fafc; width: min(100%, 45rem); max-height: 90dvh; overflow: auto; padding: 1.3rem; border-radius: .85rem; box-shadow: 0 1rem 3rem #14283b36; }
+.admin-bat-feedback-form, .admin-bat-feedback-form label { display: grid; gap: .55rem; }
+.admin-bat-feedback-form { margin: .8rem 0 1rem; }
+.admin-bat-feedback-form textarea { width: 100%; padding: .65rem; border: 1px solid #bdc9da; border-radius: .4rem; resize: vertical; font: inherit; }
+.admin-bat-feedback-form button { justify-self: start; }
+@media (max-width: 650px) {
+  .admin-bat-feedback-row { flex-direction: column; }
+  .admin-bat-feedback-actions { flex-shrink: 1; }
+}
+.wall-cover-guidance { display: grid; gap: .55rem; margin: .55rem 0 .85rem; }
+.wall-cover-guidance > div { display: flex; align-items: flex-start; gap: .55rem; padding: .65rem .75rem; background: #f4f7fb; border: 1px solid #e2e8f0; border-radius: .55rem; }
+.wall-cover-guidance svg { flex: 0 0 auto; color: #355785; margin-top: .13rem; }
+.wall-cover-guidance p { display: grid; gap: .15rem; margin: 0; font-size: .79rem; line-height: 1.4; color: #435673; }
+.wall-cover-guidance strong { color: #243d60; }
+.asset-hall-restriction { display: grid; gap: .6rem; padding: .8rem; margin: .5rem 0; border: 1px solid #dce5ef; border-radius: .55rem; }
+.asset-hall-restriction legend { padding: 0 .3rem; font-weight: 650; }

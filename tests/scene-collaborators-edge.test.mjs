@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -29,7 +29,7 @@ function fixture() {
   const mails = [];
   const codes = [];
   const authCreations = [];
-  const magicLinks = new Map();
+  const issuedCodes = new Set();
   const admin = {
     auth: {
       async getUser(token) {
@@ -39,20 +39,10 @@ function fixture() {
       },
       admin: {
         async createUser(payload) { authCreations.push(structuredClone(payload)); return { data: { user: guest } }; },
-        async generateLink({ type, email }) {
-          assert.equal(type, 'magiclink');
-          const token = randomBytes(28).toString('hex');
-          magicLinks.set(token, email);
-          return { data: { properties: { hashed_token: token } } };
-        },
       },
-      async signInWithOtp({ email }) { codes.push(email); return { error: null }; },
-      async verifyOtp({ email, token, token_hash }) {
-        if (token_hash) {
-          email = magicLinks.get(token_hash);
-          magicLinks.delete(token_hash);
-        } else if (token !== '123456') email = null;
-        if (!email) return { error: new Error('Invalid credential') };
+      async signInWithOtp({ email }) { codes.push(email); issuedCodes.add(email); return { error: null }; },
+      async verifyOtp({ email, token }) {
+        if (token !== '123456' || !issuedCodes.delete(email)) return { error: new Error('Invalid credential') };
         const user = email === guest.email ? guest : { id: 'other-invitee', email, email_confirmed_at: 'now' };
         return { data: { session: { user, access_token: 'guest-jwt', refresh_token: 'guest-refresh' } } };
       },
@@ -108,9 +98,8 @@ function fixture() {
 }
 
 const emailLink = (mail) => new URL(mail.text.match(/https:\/\/[^\s]+/)[0]);
-const tokenHash = (url) => new URLSearchParams(url.hash.slice(1)).get('invitation_auth');
 
-test('owner sends personal one-click links with a button and fallback; revocation still invalidates access', async () => {
+test('owner sends a personal link requiring an email code; revocation still invalidates access', async () => {
   const h = fixture();
   h.scene.project_name = 'Signature <Salon & stand>';
   const manage = (body, actor = 'owner') => h.request('scene-collaborators', { scene_id: 'scene', ...body }, actor);
@@ -120,12 +109,13 @@ test('owner sends personal one-click links with a button and fallback; revocatio
   assert.deepEqual(h.mails[0].to, ['guest@example.test']);
   assert.match(h.mails[0].text, new RegExp(`invite=${id}`));
   assert.doesNotMatch(h.mails[0].text, /owner-token/);
-  assert.doesNotMatch(h.mails[0].text, /vérifiez|code/i);
+  assert.match(h.mails[0].text, /code de connexion/);
   assert.match(h.mails[0].html, />Ouvrir la scène<\/a>/);
   assert.match(h.mails[0].html, /Si le bouton ne fonctionne pas/);
   assert.match(h.mails[0].html, /Signature &lt;Salon &amp; stand&gt;/);
   const firstLink = emailLink(h.mails[0]);
-  assert.equal(firstLink.searchParams.get('access'), 'link');
+  assert.equal(firstLink.hash, '');
+  assert.equal(firstLink.searchParams.has('access'), false);
   assert.equal(firstLink.searchParams.has('invitation_auth'), false);
   assert.equal((await manage({ action: 'invite', email: 'guest@example.test' })).status, 409);
   assert.equal((await manage({ action: 'invite', email: 'second@example.test' })).status, 201);
@@ -136,19 +126,18 @@ test('owner sends personal one-click links with a button and fallback; revocatio
   assert.equal((await manage({ action: 'list' }, 'guest')).status, 403);
   assert.equal(h.invites[0].accepted_at, null);
 
-  assert.equal((await h.request('scene-access-verify', { invitation_token: id, use_session: true }, 'guest')).status, 401);
-  assert.equal((await h.request('scene-access-verify', { invitation_token: id, token_hash: tokenHash(emailLink(h.mails[1])) })).status, 403, 'A link for another email cannot accept this invite');
+  assert.equal((await h.request('scene-access-verify', { invitation_token: id, use_session: true }, 'guest')).status, 400);
+  assert.equal((await h.request('scene-access-verify', { invitation_token: id, token_hash: 'a'.repeat(56) })).status, 400);
+  assert.equal((await h.request('scene-access-request', { invitation_token: id })).status, 200);
+  assert.deepEqual(h.codes, ['guest@example.test']);
+  assert.equal((await h.request('scene-access-verify', { invitation_token: id, code: '999999' })).status, 401);
   assert.equal(h.invites[0].accepted_at, null);
-  const credentials = { invitation_token: id, token_hash: tokenHash(firstLink) };
-  const verified = await h.request('scene-access-verify', credentials);
+  const verified = await h.request('scene-access-verify', { invitation_token: id, code: '123456' });
   assert.equal(verified.status, 200);
   assert.equal((await verified.json()).scene_token, 'owner-token');
   assert.equal(h.invites[0].user_id, 'guest');
   assert.ok(h.invites[0].accepted_at);
-  assert.deepEqual(h.codes, [], 'No second email or code for a direct link');
-  assert.equal((await h.request('scene-access-verify', credentials)).status, 401, 'Magic link is single use');
-  const reused = await h.request('scene-access-verify', { invitation_token: id, use_session: true }, 'guest');
-  assert.deepEqual(await reused.json(), { scene_token: 'owner-token' });
+  assert.equal((await h.request('scene-access-verify', { invitation_token: id, code: '123456' })).status, 401);
 
   const sceneRequest = { sceneId: 'scene', shareToken: 'owner-token' };
   const delivery = (mode) => h.request('scene-completion-email', { ...sceneRequest, mode }, 'guest');
@@ -178,22 +167,17 @@ test('owner sends personal one-click links with a button and fallback; revocatio
   assert.equal((await h.request('scene-access-verify', { invitation_token: pending.id, code: '123456' })).status, 404);
 });
 
-test('expired sign-in links can be resent to the same address, while old code-based invitations still work', async () => {
+test('legacy link resend requests receive a code instead, with a cooldown', async () => {
   const h = fixture();
   const response = await h.request('scene-collaborators', { action: 'invite', scene_id: 'scene', email: 'guest@example.test' }, 'owner');
-  const { member: { id } } = await response.json();
-  const sent = await h.request('scene-access-request', { invitation_token: id, delivery: 'link', language: 'en' });
+  const id = (await response.json()).member.id;
+  const sent = await h.request('scene-access-request', { invitation_token: id, delivery: 'link' });
   assert.equal(sent.status, 200);
-  assert.equal((await sent.json()).delivery, 'link');
-  assert.deepEqual(h.mails[1].to, ['guest@example.test']);
-  assert.match(h.mails[1].html, />Open the stand<\/a>/);
-  assert.notEqual(tokenHash(emailLink(h.mails[1])), tokenHash(emailLink(h.mails[0])));
-  assert.equal((await h.request('scene-access-request', { invitation_token: id, delivery: 'link' })).status, 429);
-  h.invites[0].code_requested_at = null;
-  assert.equal((await h.request('scene-access-request', { invitation_token: id })).status, 200);
+  assert.equal((await sent.json()).delivery, undefined);
+  assert.equal(h.mails.length, 1, 'No second direct access link');
+  assert.equal((await h.request('scene-access-request', { invitation_token: id })).status, 429);
   assert.deepEqual(h.codes, ['guest@example.test']);
   assert.deepEqual(h.authCreations, [{ email: 'guest@example.test' }]);
-  assert.equal((await h.request('scene-access-verify', { invitation_token: id, code: '123456' })).status, 200);
 });
 
 test('an active admin can invite and revoke on a submitted scene without granting access management to guests', async () => {

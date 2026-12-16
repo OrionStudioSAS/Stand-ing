@@ -25,7 +25,7 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
   resolveId(id) { if (id === '/src/__reserve-corner-placement.jsx') return appId; },
   load(id) {
     if (id === appId) return source.replace("createRoot(document.getElementById('root')).render(<App />);",
-      'export { assetToCatalogEntry, makeAutomaticReserveItems, applyReserveItemOverride, reserveWallCoverBounds, sceneAllAdminItems, canDragSceneItem };');
+      'export { assetToCatalogEntry, makeAutomaticReserveItems, applyReserveItemOverride, reserveWallCoverBounds, sceneAllAdminItems, canDragSceneItem, placeIncludedBinInReserve, automaticReserveBackWallCandidate, resolveAutomaticReserveBackWallDrag, collidesWithScene, reserveShelfSupports, placeCountertopAccessory };');
   },
   configureServer(vite) {
     vite.middlewares.use('/__reserve-corner-placement__', (_req, res) => {
@@ -96,6 +96,61 @@ try {
     if (side === 'back-center') close(editedX, .75, context + ': sliding central reserve');
     else close(editedX, previewX, context + ': stale position must not move this reserve');
   }
+  const sliding = await page.evaluate(async (assets) => {
+    const api = await import('/src/__reserve-corner-placement.jsx');
+    const catalog = assets.map(asset => api.assetToCatalogEntry(asset, assets));
+    return catalog.filter(entry => entry.placementRule.id === 'back-center').map((entry) => {
+      const width = 8, depth = 4;
+      const rule = { id: 'medium', includedType: entry.type, includedLabel: entry.label };
+      const [reserve] = api.makeAutomaticReserveItems(rule, '', catalog, width, depth, 'back', 'Équipé');
+      const bin = { id: 'bin', label: 'Corbeille', included: true, x: 2, z: 1, dimensions: { size: [.25, .4, .25] } };
+      const [parked] = api.placeIncludedBinInReserve([bin], [reserve], width, depth);
+      const delta = [.02, .04, .08, .12, .2, .3, -.02, -.04, -.08, -.12, -.2, -.3].find((dx) => {
+        const pose = api.automaticReserveBackWallCandidate(reserve, { x: reserve.x + dx }, width, depth, 'back');
+        return api.collidesWithScene(pose, [parked], reserve.id, width, depth);
+      });
+      const target = { x: reserve.x + delta };
+      const moved = api.resolveAutomaticReserveBackWallDrag(reserve, target, [reserve, parked], width, depth, 'back');
+      const [newBin] = api.placeIncludedBinInReserve([bin], [moved], width, depth);
+      const chair = { id: 'chair', label: 'Chaise', x: target.x, z: reserve.z, dimensions: { size: [.4, .8, .4] } };
+      return { label: entry.label, parked: parked.options?.reserveContentId === reserve.id,
+        delta,
+        dx: moved.x - reserve.x, dz: moved.z - reserve.z, binDx: newBin.x - parked.x,
+        furnitureBlocked: api.resolveAutomaticReserveBackWallDrag(reserve, target, [reserve, chair], width, depth, 'back') === null,
+        locked: api.resolveAutomaticReserveBackWallDrag({ ...reserve, userLocked: true }, target, [parked], width, depth, 'back') === null };
+    });
+  }, assets);
+  assert.equal(sliding.length, 3);
+  for (const result of sliding) {
+    assert.equal(result.parked, true, result.label);
+    assert.ok(Number.isFinite(result.delta), result.label + ': old collision reproduced');
+    close(result.dx, result.delta, result.label + ': reserve slides with its bin');
+    close(result.dz, 0, result.label + ': remains against the back wall');
+    close(result.binDx, result.dx, result.label + ': bin follows the reserve');
+    assert.equal(result.furnitureBlocked, true, result.label);
+    assert.equal(result.locked, true, result.label);
+  }
+  const shelfOnBat = await page.evaluate(async (assets) => {
+    const api = await import('/src/__reserve-corner-placement.jsx');
+    const catalog = assets.map(asset => api.assetToCatalogEntry(asset, assets));
+    const entry = catalog.find(entry => entry.placementRule.id === 'back-center' && /1m2/.test(entry.label));
+    const scene = { offer: 'Équipé', dimensions: { width: 6, depth: 4 }, layout: 'back',
+      options: { ledRailsEnabled: false },
+      source_payload: { reserveRules: { medium: { includedType: entry.type } } } };
+    const [reserve] = api.sceneAllAdminItems(scene, catalog).filter(item => item.autoReserve);
+    const [shelf] = api.reserveShelfSupports([reserve]);
+    const placed = api.placeCountertopAccessory({
+      id: 'coffee', type: 'asset-nespresso', label: 'Machine à café',
+      x: shelf.x, z: shelf.z + .015, modelSize: [.5, .25, .32], rotation: 0,
+    }, [reserve]);
+    const movedScene = { ...scene, items: [placed], options: { ...scene.options, reserveItemOverrides: { [reserve.id]: { x: reserve.x + .5 } } } };
+    const bat = api.sceneAllAdminItems(movedScene, catalog).find(item => item.id === placed.id);
+    return { before: placed, bat, doesFit: !api.collidesWithScene(placed, [reserve], placed.id, 6, 4) };
+  }, assets);
+  assert.equal(shelfOnBat.doesFit, true, 'Coffee fits the shelf in the catalog reserve');
+  close(shelfOnBat.before.y, .9415, 'Coffee is on the first shelf');
+  close(shelfOnBat.bat.y, .9415, 'BAT retains the shelf height');
+  close(shelfOnBat.bat.x, shelfOnBat.before.x + .5, 'BAT follows the moved reserve');
   console.log(`Reserve placement: ${runs.length} cases across four packs, all sizes, layouts, preview and BAT OK`);
 } finally {
   await browser?.close();

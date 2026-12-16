@@ -9,15 +9,31 @@ const pageId = resolve('src/__admin-bat-reload-page.jsx');
 const appSource = await readFile('src/App.jsx', 'utf8');
 const picto = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30"><circle cx="15" cy="15" r="12" fill="#333"/></svg>');
 const asset = { type: 'asset-bat-reload', label: 'Picto de test', is_active: true, dimensions: { size: [.6, 1, .6], packs: ['Confort'], batPictoUrl: picto } };
-const target = { id: 'scene-reload', share_token: 'target-link', client_name: 'Équipe test', project_name: 'Stand à rouvrir', layout: 'back',
-  offer: 'Confort', dimensions: { width: 5, depth: 4 }, source_payload: {} };
-const other = { ...target, id: 'other', share_token: 'other-link', project_name: 'Autre stand', items: [] };
+const target = { id: 'scene-reload', share_token: 'target-link', client_name: 'Équipe test', client_email: 'owner@example.test', project_name: 'Stand à rouvrir', layout: 'back',
+  offer: 'Confort', salon: 'Salon de vérification', dimensions: { width: 5, depth: 4 }, source_payload: { hall: 'Hall 10' } };
+const other = { ...target, id: 'other', share_token: 'other-link', project_name: 'Autre stand', client_email: 'test@example.test', source_payload: { hall: 'Hall A' }, items: [] };
 const fixtures = `
 export * from '/src/data/sceneStore.js?bat-reload-original';
 const target = ${JSON.stringify(target)}, other = ${JSON.stringify(other)}, asset = ${JSON.stringify(asset)};
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function listScenes() { await wait(100); return [other]; }
 export async function listClients() { await wait(180); return [{ id:'test-client', company_name:'ROZO exemple', display_name:target.client_name, scenes:[target, other] }]; }
+const roster = [{ id:'test-member', email: 'test@example.test', display_name:'Test interne', kind:'exposant' }];
+let addresses = [];
+let feedback = [];
+export async function listAdminUsers() { return roster; }
+let setback = 500;
+export async function listSalons() { return [{ id:'salon-test', name:'Salon de vérification', status:'active', year:new Date().getFullYear(), scenes:[target, other], offers:[], hanging_setback_mm:setback }]; }
+export async function saveSalonHangingSetback(id, value) { if(id !== 'salon-test') throw new Error('Bad salon'); setback = value; }
+
+export async function listTestMemberEmails() { return addresses; }
+export async function setTestMemberEmail(email, checked) { addresses = checked ? [...addresses, email] : addresses.filter(value => value !== email); }
+export async function listBatFeedback(id) { return feedback.filter(row => !id || row.scene_id === id); }
+export async function addBatFeedback(scene_id, body) {
+  const row = { id: 'feedback-test', body, scene_id, resolved:false, created_at: new Date().toISOString() };
+  feedback.push(row); return row;
+}
+export async function resolveBatFeedback(id, resolved) { const row = feedback.find(row => row.id === id); row.resolved = resolved; return row; }
 export async function listObjectBank() { await wait(320); return [asset]; }
 export async function getSceneByToken(token) {
   if (token !== target.share_token) throw new Error('Mauvaise scène');
@@ -54,7 +70,47 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/admin`);
-  await page.getByRole('navigation', { name: 'Navigation admin' }).getByRole('button', { name: 'Exposants' }).click();
+  const nav = page.getByRole('navigation', { name: 'Navigation admin' });
+  await nav.getByRole('button', { name: 'Utilisateurs' }).click();
+  await page.getByRole('checkbox', { name: 'Membre test' }).check();
+  await nav.getByRole('button', { name: 'Salons', exact: true }).click();
+  await page.locator('.admin-salon-v2-card').filter({ hasText: 'Salon de vérification' }).getByRole('button', { name: 'Ouvrir', exact: true }).click();
+  await page.getByLabel('Retrait des enseignes hautes (mm)').fill('750');
+  await page.getByRole('button', { name: 'Enregistrer le retrait' }).click();
+  await page.getByText('Retrait enregistré.', { exact: true }).waitFor();
+  await page.getByRole('combobox', { name: 'Type de scènes' }).selectOption('test');
+  assert.equal(await page.getByRole('row').filter({ hasText: 'Autre stand' }).count(), 1);
+  assert.equal(await page.getByRole('row').filter({ hasText: target.project_name }).count(), 0);
+  await nav.getByRole('button', { name: 'Exposants' }).click();
+  const testFilter = page.getByRole('combobox', { name: 'Type de scènes' });
+  await testFilter.selectOption('test');
+  await page.locator('.admin-exhibitors-entry > summary').click();
+  assert.equal(await page.getByText('Autre stand', { exact: true }).count(), 1);
+  assert.equal(await page.getByText(target.project_name, { exact: true }).count(), 0);
+  await testFilter.selectOption('all');
+  const hallFilter = page.getByRole('combobox', { name: 'Filtrer par hall' });
+  assert.deepEqual(await hallFilter.locator('option').allTextContents(), ['Tous les halls', 'Hall 10', 'Hall A']);
+  await page.getByRole('combobox', { name: 'Trier les exposants' }).selectOption('hall');
+  assert.match(await page.locator('.admin-exhibitors-count').innerText(), /triés par hall/);
+  await hallFilter.selectOption('a');
+  assert.equal(await page.getByText('Autre stand', { exact: true }).count(), 1);
+  assert.equal(await page.getByText(target.project_name, { exact: true }).count(), 0);
+  await hallFilter.selectOption('');
+  await testFilter.selectOption('production');
+  const row = page.locator('.admin-exhibitors-entry');
+  if (!await row.evaluate(element => element.open)) await row.locator('summary').click();
+  await row.getByRole('button', { name: 'Retour BAT', exact: true }).click();
+  const feedbackDialog = page.getByRole('dialog', { name: 'Retour BAT' });
+  await feedbackDialog.getByLabel('Correction à apporter').fill('Revoir la cote à gauche.');
+  await feedbackDialog.getByRole('button', { name: 'Ajouter le retour' }).click();
+  await feedbackDialog.getByText('Revoir la cote à gauche.', { exact: true }).waitFor();
+  await feedbackDialog.getByRole('button', { name: 'Fermer' }).click();
+  await nav.getByRole('button', { name: 'Retours BAT' }).click();
+  await page.getByText('Revoir la cote à gauche.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Marquer comme traité' }).click();
+  await page.getByRole('combobox', { name: 'Statut des retours BAT' }).selectOption('resolved');
+  await page.getByRole('button', { name: 'Rouvrir', exact: true }).waitFor();
+  await nav.getByRole('button', { name: 'Exposants' }).click();
   await page.getByRole('textbox', { name: 'Rechercher un exposant' }).fill('ROZO exemple');
   await page.locator('.admin-exhibitors-entry > summary').click();
   await page.getByRole('button', { name: 'Ouvrir la fiche exposant' }).click();

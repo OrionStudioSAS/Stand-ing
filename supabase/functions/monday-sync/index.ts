@@ -99,6 +99,8 @@ async function handleMondaySync(req: Request, execution: MondaySyncExecution) {
     return json({ recreated: created, skipped, warnings });
   }
 
+  if (body?.boardId != null && !/^\d+$/.test(String(body.boardId))) return json({ error: "Identifiant de tableau Monday invalide." }, 400);
+
   const { data: run, error: runError } = await supabase.from("monday_sync_runs").insert({
     status: "started",
     actor_user_id: authData.user.id,
@@ -108,10 +110,11 @@ async function handleMondaySync(req: Request, execution: MondaySyncExecution) {
   execution.database = supabase;
   execution.id = run.id;
 
-  const { data: sources, error } = await supabase
-    .from("monday_sources")
-    .select("*")
-    .eq("is_active", true);
+  let sourceQuery = supabase.from("monday_sources").select("*").eq("is_active", true);
+  if (body?.boardId != null) {
+    sourceQuery = sourceQuery.eq("board_id", String(body.boardId));
+  }
+  const { data: sources, error } = await sourceQuery;
 
   if (error) throw error;
   execution.sourceIds = (sources || []).map((source: any) => source.id);
@@ -148,7 +151,7 @@ async function handleMondaySync(req: Request, execution: MondaySyncExecution) {
     if (!boardItems.has(resolvedSource.board_id)) boardItems.set(resolvedSource.board_id, await fetchMondayItems(mondayToken, resolvedSource.board_id));
     const items = filterMondaySourceItems(boardItems.get(resolvedSource.board_id) || [], { ...resolvedSource, salon: context.salonLabel });
     const existingScenes = await fetchExistingMondayScenes(supabase, items);
-    if (resolvedSource.mapping?.salon_from_group && !items.length) warnings.push(`Aucun stand dans un groupe nommé ${resolvedSource.salon} sur le tableau ${resolvedSource.board_id}.`);
+    if (resolvedSource.mapping?.salon_from_group && !resolvedSource.mapping?.sync_all_groups && !items.length) warnings.push(`Aucun stand dans un groupe nommé ${resolvedSource.salon} sur le tableau ${resolvedSource.board_id}.`);
 
     for (const item of items) {
       const existingScene = existingScenes.get(String(item.id));
@@ -156,7 +159,7 @@ async function handleMondaySync(req: Request, execution: MondaySyncExecution) {
       const createValue = readColumn(item, resolvedSource.create_column_id);
       const stepOneValue = readColumn(item, resolvedSource.status_column_id);
       const shouldCreateScene = isConfigurableYes(createValue);
-      const isFirstSendRequested = isFirstSendStatusValue(stepOneValue);
+      const isFirstSendRequested = !isMondayAdditionalGroupItem(item, { ...resolvedSource, salon: context.salonLabel }) && isFirstSendStatusValue(stepOneValue);
 
       if (existingScene) {
         const existingWidth = Number(existingScene.width_m) || Number(readMappingValue(item, resolvedSource.mapping?.width_m)) || 4;
@@ -782,8 +785,14 @@ function salonDisplayName(value = "") {
   return /\b20\d{2}\b/.test(clean) ? clean : `${clean} 2026`;
 }
 
+function isMondayAdditionalGroupItem(item: any, source: any) {
+  return source.mapping?.salon_from_group === true && source.mapping?.sync_all_groups === true
+    && normalizeText(item.group?.title) !== normalizeText(source.salon);
+}
+
 function filterMondaySourceItems(items: any[], source: any) {
   if (source.mapping?.salon_from_group) {
+    if (source.mapping?.sync_all_groups === true) return items;
     const salonName = normalizeText(source.salon);
     if (!salonName) return [];
     return items.filter((item) => normalizeText(item.group?.title) === salonName);

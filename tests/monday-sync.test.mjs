@@ -483,3 +483,16 @@ test('configurator invitations include the actual allowance in both languages an
     assert.doesNotMatch(emails[2][format], /forfait accessoires|accessories allowance/);
   }
 });
+
+test('Signature opt-in synchronizes all groups without launching emails outside the salon group', () => {
+  const api = runtime();
+  const items = ['SITL 2027', 'TESTS', 'TESTE', 'AUTRES'].map((title, id) => ({ id, group: { title } }));
+  const base = { salon: 'SITL 2027', mapping: { salon_from_group: true } };
+  const enabled = { ...base, mapping: { ...base.mapping, sync_all_groups: true } };
+  assert.deepEqual(Array.from(api.filterMondaySourceItems(items, base), item => item.id), [0]);
+  assert.deepEqual(Array.from(api.filterMondaySourceItems(items, enabled), item => item.id), [0, 1, 2, 3]);
+  assert.equal(api.isMondayAdditionalGroupItem(items[2], enabled), true);
+  assert.equal(api.isMondayAdditionalGroupItem(items[0], enabled), false);
+  assert.equal(api.isMondayAdditionalGroupItem(items[2], base), false);
+  assert.match(edgeSource, /isFirstSendRequested = !isMondayAdditionalGroupItem/);
+});

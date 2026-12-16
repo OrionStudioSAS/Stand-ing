@@ -13,7 +13,7 @@ const harness = `import React,{useState}from'react';import{createRoot}from'react
 const original=${JSON.stringify(asset)};const surfaces=[{id:'back',label:'Cloison arrière',width:4.5,visibleWidth:4.41,height:2.5}];
 function Test(){const[mode,setMode]=useState('covers'),[covers,setCovers]=useState({back:{enabled:true}}),[asset,setAsset]=useState(original),[open,setOpen]=useState(true);window.asset=asset;window.covers=covers;
 const items=[{id:'included',type:'chair',label:'Chaise incluse',included:true,priceMode:'included',options:{}},{id:'paid',type:'table',label:'Table supplémentaire',options:{unitPrice:85.5}}];const catalog=[{type:'chair',label:'Chaise incluse',price:100},{type:'table',label:'Table supplémentaire',price:85.5}];
-return <><nav style={{position:'fixed',bottom:0,left:0,zIndex:999999,background:'white'}}>{['covers','cart','asset'].map(mode=><button key={mode} onClick={()=>{setMode(mode);setOpen(true)}}>Test {mode}</button>)}</nav>{mode==='covers'?<main style={{width:360,maxWidth:'100%',margin:'50px auto'}}><api.WallCoverOptionCard surfaces={surfaces} covers={covers} unitPrice={249} includedMl={3} onToggle={(id,enabled)=>setCovers(values=>({...values,[id]:{enabled}}))}/><api.SceneSyncTime scene={{source_payload:{monday_synced_at:'2026-10-26T12:34:00Z'}}}/></main>:mode==='cart'?<api.HeaderCartMenu items={items} catalog={catalog} pricing={{includedCounts:new Map([['chair',1]]),lines:[]}} total={85.5} salonLabel="Confort"/>:open&&<api.AssetDrawer asset={asset} assets={[asset]} scenes={[]} onClose={()=>setOpen(false)} onSave={async updated=>{window.savedAsset=structuredClone(updated);setAsset(updated);return updated;}}/>}</>};createRoot(document.getElementById('root')).render(<Test/>);`;
+return <><nav style={{position:'fixed',bottom:0,left:0,zIndex:999999,background:'white'}}>{['covers','cart','asset'].map(mode=><button key={mode} onClick={()=>{setMode(mode);setOpen(true)}}>Test {mode}</button>)}</nav>{mode==='covers'?<main style={{width:360,maxWidth:'100%',margin:'50px auto'}}><api.WallCoverOptionCard surfaces={surfaces} covers={covers} unitPrice={249} includedMl={3} onToggle={(id,enabled)=>setCovers(values=>({...values,[id]:{enabled}}))}/><api.SceneSyncTime scene={{source_payload:{monday_synced_at:'2026-10-26T12:34:00Z'}}}/></main>:mode==='cart'?<api.HeaderCartMenu items={items} recapProps={{ items, catalog, pricing: api.calculateScenePricing({items,catalog,salonLabel:"Confort",scene:{offer:"Confort"}}) }} total={85.5} offerLabel="Confort"/>:open&&<api.AssetDrawer asset={asset} assets={[asset]} scenes={[]} onClose={()=>setOpen(false)} onSave={async updated=>{window.savedAsset=structuredClone(updated);setAsset(updated);return updated;}}/>}</>};createRoot(document.getElementById('root')).render(<Test/>);`;
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0 }, plugins: [{
   name: 'requested-batch-test',
   resolveId(id) { if (id === '/src/__batch-app.jsx') return `${root}src/__batch-app.jsx`; if (id === '/src/__batch-page.jsx') return `${root}src/__batch-page.jsx`; },
@@ -35,8 +35,9 @@ try {
   page.on('pageerror', error => { errors.push(error.message); console.error(error.stack); });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__batch__`);
   const coverCard = page.locator('.wall-cover-card'); await coverCard.waitFor();
-  assert.equal(await coverCard.locator(':scope > :first-child').getAttribute('class'), 'wall-cover-info-box success');
-  assert.match(await coverCard.innerText(), /249 €\/m linéaire/);
+  assert.equal(await coverCard.locator(':scope > :first-child').getAttribute('class'), 'wall-cover-head');
+  assert.match(await coverCard.locator('.wall-cover-guidance').innerText(), /249 € HT par mètre linéaire/);
+  assert.equal(await coverCard.getByRole('checkbox', { name: /fournirai le visuel/i }).count(), 0);
   assert.match(await coverCard.locator('.wall-cover-price-summary').innerText(), /351,09/);
   assert.match(await page.locator('time').innerText(), /26\/10\/2026.*13:34/);
   await coverCard.locator('.wall-cover-toggle').click();
@@ -60,8 +61,12 @@ try {
   await page.getByRole('button', { name: /^Voir le panier/ }).click();
   const included = page.locator('.stn-drawer .line').filter({ hasText: 'Chaise incluse' });
   assert.equal(await included.locator('.l-price').innerText(), 'Inclus');
-  assert.match(await page.locator('.stn-drawer .line').filter({ hasText: 'Table supplémentaire' }).innerText(), /85,50 €/);
+  assert.match(await page.locator('.stn-drawer .line').filter({ hasText: 'Table supplémentaire' }).innerText(), /85,50?\s*€/);
   await page.getByRole('button', { name: 'Test asset', exact: true }).click();
+  await page.getByLabel('Si le hall correspond').selectOption('block');
+  await page.getByLabel('Salons (facultatif)').fill('SIAE');
+  await page.getByLabel('Halls concernés').fill('1');
+  await page.getByLabel('Message d’erreur').fill('Impossible à cet emplacement.');
   const editor = page.getByRole('region', { name: 'Pictos électriques BAT', exact: true });
   await editor.getByLabel('Importer le picto électrique', { exact: true }).setInputFiles({ name: 'electric.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(electric) });
   const marker = editor.getByRole('button', { name: 'Déplacer le picto électrique', exact: true }); await marker.waitFor();
@@ -74,6 +79,7 @@ try {
   await page.mouse.move(preview.x + preview.width*.75, preview.y + preview.height*.3); await page.mouse.up();
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   const saved = await page.evaluate(() => window.savedAsset.dimensions);
+  assert.deepEqual(saved.hallRestriction, { mode: 'block', salons: 'SIAE', halls: '1', message: 'Impossible à cet emplacement.' });
   assert.ok(Math.abs(saved.batElectricalPictoX - .75) < .01);
   assert.ok(Math.abs(saved.batElectricalPictoY - .3) < .01);
   for (const width of [1440,390]) {

@@ -300,7 +300,8 @@ export async function listScenes(filters = {}) {
 
   const { data, error } = await query;
   if (error) throw error;
-  return filterScenes(data.map(dbSceneToScene), { search: filters.search, salon: filters.salon });
+  const settings = await hangingSettingsBySalon([...new Set(data.map(row => row.salon_id).filter(Boolean))]);
+  return filterScenes(data.map(row => dbSceneToScene({ ...row, hanging_setback_mm: settings.get(row.salon_id) })), { search: filters.search, salon: filters.salon });
 }
 
 export async function listScenesForSalonDebit() {
@@ -334,7 +335,9 @@ export async function getSceneByToken(token) {
     .maybeSingle();
 
   if (error) throw error;
-  return dbSceneToScene(data || await readLockedConfiguratorScene({ p_share_token: token }));
+  const row = data || await readLockedConfiguratorScene({ p_share_token: token });
+  const settings = await hangingSettingsBySalon(row.salon_id ? [row.salon_id] : []);
+  return dbSceneToScene({ ...row, hanging_setback_mm: settings.get(row.salon_id) });
 }
 
 async function readLockedConfiguratorScene(selector) {
@@ -1268,8 +1271,9 @@ export async function listSalons(filters = {}) {
     safeSalonQuery(supabase.from('monday_sources').select('*'), 'monday_sources'),
   ]);
 
+  const settings = await hangingSettingsBySalon((salonsResult.data || []).map(salon => salon.id));
   const salons = (salonsResult.data || []).map((salon) => dbSalonToSalon(
-    salon,
+    { ...salon, hanging_setback_mm: settings.get(salon.id) },
     offersResult || [],
     attachPresetItems(presetsResult || [], presetItemsResult || []),
     scenesResult || [],
@@ -1425,6 +1429,8 @@ export async function saveMondayBoardForPack(salon, packName, boardId, { salonFr
   const existing = await findMondaySourceForPack(salon, packName);
 
   if (existing) {
+    const mapping = { ...existing.mapping, salon_from_group: salonFromGroup };
+    if (normalizedBoardId !== String(existing.board_id)) delete mapping.sync_all_groups;
     const { data, error } = await supabase
       .from('monday_sources')
       .update({
@@ -1433,7 +1439,7 @@ export async function saveMondayBoardForPack(salon, packName, boardId, { salonFr
         salon_id: salon.id,
         offer_id: offer?.id || existing.offer_id || null,
         group_id: salonFromGroup ? null : existing.group_id,
-        mapping: { ...(existing.mapping || {}), salon_from_group: salonFromGroup },
+        mapping,
         is_active: true,
       })
       .eq('id', existing.id)
@@ -1735,13 +1741,6 @@ export async function requestSceneAccessCode(sceneToken, invitationToken) {
   return requestSceneAccess({ scene_token: sceneToken, invitation_token: invitationToken });
 }
 
-export async function requestSceneInvitationLink(invitationToken, language) {
-  if (!supabase) throw new Error('Impossible d’envoyer le lien de connexion.');
-  const data = await requestSceneAccess({ invitation_token: invitationToken, delivery: 'link', language });
-  if (data?.delivery !== 'link') throw new Error('Impossible d’envoyer le lien de connexion.');
-  return data;
-}
-
 async function requestSceneAccess(body) {
   const { data, error } = await supabase.functions.invoke('scene-access-request', { body });
 
@@ -1753,26 +1752,6 @@ async function requestSceneAccess(body) {
 export async function verifySceneAccessCode(sceneToken, code, invitationToken) {
   if (!supabase) return { local: true };
   return establishSceneAccess({ scene_token: sceneToken, invitation_token: invitationToken, code });
-}
-
-export async function openSceneInvitation(invitationToken, tokenHash) {
-  if (!supabase) throw new Error('Accès refusé.');
-  let linkError;
-  if (tokenHash) {
-    try {
-      return await establishSceneAccess({ invitation_token: invitationToken, token_hash: tokenHash });
-    } catch (error) {
-      linkError = error;
-    }
-  }
-  const { data: sessionData } = await supabase.auth.getSession();
-  if (sessionData?.session) {
-    const { data, error } = await supabase.functions.invoke('scene-access-verify', {
-      body: { invitation_token: invitationToken, use_session: true },
-    });
-    if (!error && data?.scene_token) return data;
-  }
-  throw linkError || new Error('Ce lien a expiré ou a déjà été utilisé.');
 }
 
 async function establishSceneAccess(body) {
@@ -2533,6 +2512,7 @@ function dbSalonToSalon(row, offers = [], presets = [], scenes = [], sources = [
     packDefinitions: packs,
     scenes: salonScenes.map((scene) => ({
       ...scene,
+      hanging_setback_mm: row.hanging_setback_mm,
       dimensions: { width: scene.width_m, depth: scene.depth_m, height: fixedWallHeight },
     })),
   };
@@ -2870,4 +2850,60 @@ function filterScenes(scenes, filters = {}) {
       .filter(Boolean)
       .some((value) => value.toLowerCase().includes(search));
   });
+}
+
+export async function listTestMemberEmails() {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('admin_test_members').select('email');
+  if (error) throw error;
+  return (data || []).map(row => row.email);
+}
+
+export async function setTestMemberEmail(email, enabled) {
+  if (!supabase) throw new Error('Supabase requis.');
+  const table = supabase.from('admin_test_members');
+  const key = String(email || '').trim().toLowerCase();
+  const { error } = enabled ? await table.insert({ email: key }) : await table.delete().eq('email', key);
+  if (error && !(enabled && error.code === '23505')) throw error;
+}
+
+export async function listBatFeedback(sceneId = '') {
+  if (!supabase) return [];
+  let query = supabase.from('scene_bat_feedback').select('*').order('created_at', { ascending: false });
+  if (sceneId) query = query.eq('scene_id', sceneId);
+  const { data, error } = await query;
+  if (error) throw error;
+  return data || [];
+}
+
+export async function addBatFeedback(sceneId, body) {
+  if (!supabase) throw new Error('Supabase requis.');
+  const { data, error } = await supabase.from('scene_bat_feedback').insert({ scene_id: sceneId, body: body.trim() }).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function resolveBatFeedback(id, resolved) {
+  if (!supabase) throw new Error('Supabase requis.');
+  const { data, error } = await supabase.from('scene_bat_feedback').update({ resolved }).eq('id', id).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function saveSalonHangingSetback(salonId, setbackMm) {
+  if (!supabase) throw new Error('Supabase requis.');
+  const { error } = await supabase.from('salon_hanging_settings').upsert({ salon_id: salonId, setback_mm: setbackMm });
+  if (error) throw error;
+}
+
+async function hangingSettingsBySalon(ids = []) {
+  if (!supabase || !ids.length) return new Map();
+  const settings = new Map();
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const { data, error } = await supabase.from('salon_hanging_settings').select('salon_id,setback_mm').in('salon_id', ids.slice(offset, offset + 100));
+    // The configurator keeps its default until the migration is available.
+    if (error) { console.warn('Hanging setback unavailable', error.code); return settings; }
+    for (const row of data || []) settings.set(row.salon_id, row.setback_mm);
+  }
+  return settings;
 }

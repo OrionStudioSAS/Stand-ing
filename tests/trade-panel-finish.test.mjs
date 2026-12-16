@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three';
-import { orientReserveMeterFront } from '../src/electricalClearance.js';
+import { applyElectricalClearance } from '../src/electricalClearance.js';
 import { projectDoorFabricUV, reservePartitionDoorEnds, whitenTradePanelEdges } from '../src/tradePanelFinish.js';
 
 const catalog = JSON.parse(readFileSync(new URL('./fixtures/reserve-structure-catalog.json', import.meta.url), 'utf8'));
 
-test('meters face the interior of all catalog reserve layouts; other objects stay untouched', () => {
+test('reserve meters retain their authored rotation while electrical clearance is applied', () => {
   for (const [type, label, _placement, rows] of catalog) {
     const children = rows.map(([label, x, z, rotation, size, door]) => ({
       label, x, z, rotation, dimensions: { size, ...(door ? { depthLocked6cm: true,
@@ -15,14 +15,10 @@ test('meters face the interior of all catalog reserve layouts; other objects sta
     }));
     const group = { type, label, isGroup: true, children };
     const meter = children.find(child => child.label === 'Coffret Electrique');
-    const corrected = orientReserveMeterFront(group);
+    const [corrected] = applyElectricalClearance([group], 10, 10, 'u');
     assert.ok(meter, label);
-    const fixed = corrected.children[children.indexOf(meter)];
-    assert.equal(((fixed.rotation - meter.rotation) % 360 + 360) % 360, 180, label);
-    assert.equal(fixed.x, meter.x);
-    assert.equal(fixed.z, meter.z);
-    assert.equal(orientReserveMeterFront(corrected), corrected);
-    assert.ok(children.every((child, i) => child === meter || corrected.children[i] === child));
+    assert.equal(corrected.children[children.indexOf(meter)].rotation, meter.rotation, label);
+    assert.deepEqual(corrected.children.map(child => child.rotation), children.map(child => child.rotation));
   }
 });
 

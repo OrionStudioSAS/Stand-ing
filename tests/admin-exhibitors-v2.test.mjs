@@ -68,7 +68,7 @@ test('directory keeps scene actions, CSV export, Monday sync and responsive tabl
 });
 
 test('Hall column is between Salon and Pack and summarizes distinct halls across linked scenes', () => {
-  assert.match(source, /<span>Salon<\/span><span>Hall<\/span><span>Pack<\/span>/);
+  assert.match(source, /<span>Salon<\/span><span>Hall\{exhibitorSort === 'hall'[^}]+\}<\/span><span>Pack<\/span>/);
   assert.equal(api.clientHallSummary([
     { source_payload: { hall: '10' } }, { source_payload: { hall: '2' } },
     { source_payload: { hall: '2' } }, { source_payload: {} },

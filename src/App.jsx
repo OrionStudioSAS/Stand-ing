@@ -1,4 +1,6 @@
-import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth, signatureArchRequiredDepth, signatureLedArchDragPoint } from './signatureArchVariants.js';
+import { assetHallRestriction, hangingSetbackMeters, isTestScene, productionSalons, squareHangingSignSize } from './backofficeProduction.js';
+import { addBatFeedback, listBatFeedback, resolveBatFeedback, listTestMemberEmails, setTestMemberEmail, saveSalonHangingSetback } from './data/sceneStore.js';
+import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth, signatureArchRequiredDepth, signatureLedArchDragPoint as horizontalDragPoint } from './signatureArchVariants.js';
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
 import { assetSourceFormat, makeAssetSourceDownload, makeAssetImageDownload } from './assetSourceDownload.js';
 import { isReserveDoorCoverMaterial, isReserveDoorSurroundMaterial, projectReserveDoorCoverTexture, refreshReserveDoorCoverChild, reserveDoorCoverType,
@@ -121,7 +123,7 @@ import { translateCatalogLabel } from './uiTranslations.js';
 import { woodFinishLabel } from './finishLabels.js';
 import TechnicalPlanEditor from './TechnicalPlanEditor.jsx';
 import { loadTechnicalPlanEdits } from './data/technicalPlanStore.js';
-import { manageSceneCollaborators, openSceneInvitation, requestSceneInvitationLink } from './data/sceneStore.js';
+import { manageSceneCollaborators } from './data/sceneStore.js';
 import './signatureHeadInformation.css';
 import './styles.css';
 import './ledRailEditor.css';
@@ -507,7 +509,7 @@ const reserveRuleBands = [
   { id: 'large', label: '25 m² et plus', minArea: 25, maxArea: null, includedLabel: 'Réserve 3 m²' },
 ];
 const signatureReserveRuleBands = [
-  { id: 'signature-none', label: 'Moins de 15 m²', minArea: 0, maxArea: 15, maxExclusive: true, optionsOnly: true, includedLabel: 'Aucune réserve' },
+  { id: 'signature-none', label: 'Moins de 15 m²', minArea: 0, maxArea: 15, maxExclusive: true, optionsOnly: true, includedLabel: 'Cache compteur' },
   { id: 'signature-1m2', label: '15 à 23 m²', minArea: 15, maxArea: 23.999, includedLabel: 'Réserve 1 m²' },
   { id: 'signature-2m2', label: '24 à 35 m²', minArea: 24, maxArea: 35.999, includedLabel: 'Réserve 2 m²' },
   { id: 'signature-3m2', label: 'Plus de 35 m²', minArea: 36, maxArea: null, includedLabel: 'Réserve 3 m²' },
@@ -802,9 +804,8 @@ function AppContent() {
   if (isAdmin) return <AdminGate />;
   if (!sceneToken && !invitationToken) return <HomeGate />;
   if (!scene && (sceneAccessRequired || (!sceneToken && invitationToken))) {
-    const AccessGate = invitationToken ? SceneInvitationLinkGate : SceneAccessGate;
     return (
-      <AccessGate
+      <SceneAccessGate
         sceneToken={sceneToken}
         invitationToken={invitationToken}
         language={params.get('lang') === 'en' ? 'en' : 'fr'}
@@ -1015,64 +1016,6 @@ function LoginHero() {
   );
 }
 
-function SceneInvitationLinkGate({ invitationToken, language, onVerified }) {
-  const tr = (text) => uiText(language, text);
-  const started = useRef(false);
-  const [opening, setOpening] = useState(true);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-  const [sent, setSent] = useState(false);
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    const url = new URL(window.location.href);
-    const tokenHash = new URLSearchParams(url.hash.slice(1)).get('invitation_auth');
-    if (tokenHash) {
-      url.hash = '';
-      window.history.replaceState(window.history.state, '', url);
-    }
-    openSceneInvitation(invitationToken, tokenHash)
-      .then(onVerified)
-      .catch((err) => setError(err.message || 'Impossible d’ouvrir la scène.'))
-      .finally(() => setOpening(false));
-  }, [invitationToken, onVerified]);
-
-  const resend = async () => {
-    setSending(true);
-    setSent(false);
-    setError('');
-    try {
-      await requestSceneInvitationLink(invitationToken, language);
-      setSent(true);
-    } catch (err) {
-      setError(err.message || 'Impossible d’envoyer le lien de connexion.');
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <main className="admin-login-shell">
-      <LoginHero />
-      <section className="admin-login-area">
-        <div className="admin-login-card scene-access-card">
-          <div className="scene-access-icon"><KeyRound size={24} /></div>
-          <div className="login-form-heading">
-            <h1>{tr('Invitation à collaborer')}</h1>
-            {opening && <p role="status">{tr('Ouverture de la scène…')}</p>}
-          </div>
-          {error && <div className="admin-login-error" role="alert">{tr(error)}</div>}
-          {sent && <div className="scene-access-message" role="status">{tr('Un nouveau lien vous a été envoyé par e-mail.')}</div>}
-          {!opening && <button className="login-submit" type="button" disabled={sending} onClick={resend}>
-            {tr(sending ? 'Envoi en cours...' : 'Renvoyer le lien')}
-          </button>}
-        </div>
-      </section>
-    </main>
-  );
-}
-
 function SceneAccessGate({ sceneToken, invitationToken, language = 'fr', initialError = '', onVerified }) {
   const tr = (text) => uiText(language, text);
   const requested = useRef(false);
@@ -1101,6 +1044,13 @@ function SceneAccessGate({ sceneToken, invitationToken, language = 'fr', initial
   useEffect(() => {
     if (requested.current) return;
     requested.current = true;
+    if (invitationToken) {
+      const url = new URL(window.location.href);
+      if (new URLSearchParams(url.hash.slice(1)).has('invitation_auth')) {
+        url.hash = '';
+        window.history.replaceState(window.history.state, '', url);
+      }
+    }
     sendCode();
   }, [sceneToken, invitationToken]);
 
@@ -1596,12 +1546,14 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       .map((asset) => assetToCatalogEntry(asset, objectBank))
       .filter(Boolean);
     const entries = [...dynamicEntries, ...nativeCatalogEntries()];
-    return sortCatalogEntries(uniqueCatalogEntries(entries));
+    return sortCatalogEntries(uniqueCatalogEntries(entries)).map(entry => withHangingSetback(entry, initialScene.hanging_setback_mm));
   }, [objectBank, assetPackLabel, initialScene]);
+  const restrictionHall = sceneHallLabel(initialScene, contactDetails);
   const placeableCatalog = useMemo(
     () => availableCatalog.filter((entry) => (effectiveAdminViewer || !entry.dimensions?.adminOnly)
-      && (!isSharedMeterCoverAsset(entry, assetPackLabel) || assetMatchesPack(entry, assetPackLabel))),
-    [availableCatalog, assetPackLabel, effectiveAdminViewer],
+      && (!isSharedMeterCoverAsset(entry, assetPackLabel) || assetMatchesPack(entry, assetPackLabel)))
+      .map(entry => filterHallRestrictedVariants(entry, restrictionHall, salonLabel)).filter(Boolean),
+    [availableCatalog, assetPackLabel, effectiveAdminViewer, restrictionHall, salonLabel],
   );
   const hydratedItems = useMemo(() => resolveSurfaceAttachments(
     objectBankLoaded ? items.map((item) => {
@@ -1609,7 +1561,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       return electricalWallClearance(hydrated) || (isCeilingMountedItem(hydrated) && isHighSignageVisualItem(hydrated)) || ((isSmclPartitionHeadItem(hydrated) || siaePartitionHeadPlacementBounds(hydrated))
         && isLockedPlacementRule(hydrated.placementRule))
         ? constrainItem(hydrated, width, depth, layout, genericCarpetFootprintEnabled) : hydrated;
-    }) : items,
+    }) : items, true,
   ), [items, availableCatalog, objectBankLoaded, width, depth, layout, genericCarpetFootprintEnabled]);
   const manualHydratedItems = useMemo(() => hydratedItems.filter((item) => !isAutomaticLedRailItem(item) && !isAutomaticReserveItem(item) && !isAutomaticPartitionHeadItem(item) && !item.autoMeterCover), [hydratedItems]);
   const meterCoverConfiguratorEntry = useMemo(() => signatureMeterCoverConfiguratorEntry(availableCatalog), [availableCatalog]);
@@ -1737,7 +1689,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     [layout, width, depth, manualVisibleItems, automaticReserveItems, automaticPartitionHeadItems],
   );
   const sceneItems = useMemo(() => resolveSpotWallAttachments(
-    resolveHorizontalLedWallPlacements(resolveSignatureLedArchPlacements(applyElectricalClearance([...manualStandItems, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems, ...(siaeViscom && siaeViscomEnabled ? [siaeViscom] : [])], width, depth, layout), width, depth), width, depth, layout),
+    resolveHorizontalLedWallPlacements(resolveSignatureLedArchPlacements(resolveSurfaceAttachments(applyElectricalClearance([...manualStandItems, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...automaticLedItems, ...automaticSpotItems, ...(siaeViscom && siaeViscomEnabled ? [siaeViscom] : [])], width, depth, layout)), width, depth), width, depth, layout),
     width, depth, layout,
     { isIgnored: (item) => isHiddenIncludedCounterItem(item) || prestigeBaseHidden(item) || (isSignatureStand && isSignatureArchItem(item) && !signatureArchFitsDepth(item, item.options?.signatureArchWall ? width : depth)) },
   ), [manualStandItems, automaticReserveItems, automaticMeterCoverItems, automaticPartitionHeadItems, automaticLedItems, automaticSpotItems, siaeViscom, siaeViscomEnabled, width, depth, layout, prestigeArchEnabled, prestigeSignageEnabled, isPrestigeStand, isSignatureStand]);
@@ -2241,7 +2193,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     return `${label} ne peut pas être placé : pas assez d’espace disponible sur la scène.`;
   };
 
-  const updateItem = (id, patch) => {
+  const updateItem = (id, patch, dragging = false) => {
     if (readOnly) return;
     const currentItem = sceneItems.find((item) => item.id === id);
     if (currentItem?.autoSiaeViscom) {
@@ -2259,18 +2211,9 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
         const blockers = [...current, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems];
         return current.map((item) => {
           if (item.id !== id) return item;
-          const candidate = {
-            ...item,
-            ...patch,
-            x: hasOwn(patch, 'x') ? signatureArchWallX(patch.x, item, width) : Number(item.x || 0),
-            z: signatureArchBackWallZ(item, depth),
-            rotation: 0,
-            rotationLocked: true,
-          };
-          const side = item.options?.signatureArchWall;
-          const placed = side ? signatureArchSidePose({ ...candidate, z: patch.z ?? item.z }, side, width, depth, layout) : candidate;
-          const next = placed ? { ...candidate, ...placed } : item;
-          return isTransformPatch(patch) && collidesWithScene(next, blockers, id, width, depth) ? item : next;
+          return patch.archDragPoint
+            ? dragSignatureArch(item, patch.archDragPoint, blockers, width, depth, layout)
+            : { ...item, ...patch };
         });
       });
       return;
@@ -2287,10 +2230,8 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     }
     const autoReserveItem = sceneItems.find((item) => item.id === id && isAutomaticReserveItem(item));
     if (autoReserveItem) {
-      const editableItem = automaticReserveBackWallCandidate(autoReserveItem, patch, width, depth, layout);
-      const blockers = visibleSceneItems.filter((item) => item.id !== id);
-      if (collidesWithScene(editableItem, blockers, id, width, depth)) return;
-      if (isSameSceneTransform(autoReserveItem, editableItem)) return;
+      const editableItem = resolveAutomaticReserveBackWallDrag(autoReserveItem, patch, visibleSceneItems, width, depth, layout);
+      if (!editableItem) return;
       setReserveItemOverrides((current) => ({
         ...current,
         [id]: pickReserveItemOverride(editableItem),
@@ -2304,7 +2245,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
         || (!item.options?.presetPlacementUnavailable && !parkedIds.has(item.id) && !isHiddenIncludedCounterItem(item)));
       const blockers = [...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...parkedBins]
         .filter((item) => item.id !== id);
-      const updated = updateManualSceneItemWithCollision(visibleCurrent, id, patch, blockers, width, depth, layout, genericCarpetFootprintEnabled);
+      const updated = updateManualSceneItemWithCollision(visibleCurrent, id, patch, blockers, width, depth, layout, genericCarpetFootprintEnabled, dragging);
       const byId = new Map(updated.map((item) => [item.id, item]));
       return current.map((item) => byId.get(item.id) || item);
     });
@@ -2508,6 +2449,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     setPartitionHeadVisuals((current) => patchPartitionHeadVisuals(current, side, patch));
   };
   const blockHighSignPlacement = (entry) => {
+    const restriction = assetHallRestriction(entry, restrictionHall, salonLabel);
+    if (restriction) {
+      showPlacementMessage(restriction.message || 'Cet objet est indisponible dans votre hall.');
+      return true;
+    }
     if (!isHighSignageVisualItem(entry) || !hangingSignPlacementBlocked(initialScene.source_payload?.hanging_limits)) return false;
     showPlacementMessage('Impossible de poser une enseigne haute sur votre scène.');
     return true;
@@ -2563,7 +2509,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const closeItemConfigurator = () => setItemConfigModal(null);
 
   const confirmItemConfigurator = ({ entry, item, options, quantity = 1 }) => {
-    if (readOnly) return;
+    if (readOnly || (entry && entry.type !== item?.type && blockHighSignPlacement(entry))) return;
     if (item?.autoMeterCover) {
       if (signatureMeterCoverEntries(availableCatalog).some((variant) => variant.type === entry?.type)) setSignatureMeterCoverType(entry.type);
       setItemConfigModal(null);
@@ -2588,7 +2534,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   };
 
   const replaceItemWithEntry = (item, entry, options = {}) => {
-    if (!isHighSignageVisualItem(item) && blockHighSignPlacement(entry)) return;
+    if ((assetHallRestriction(entry, restrictionHall, salonLabel) || !isHighSignageVisualItem(item)) && blockHighSignPlacement(entry)) return;
     if (isSignatureStand && isSignatureArchItem(entry) && !signatureArchFitsDepth(entry, depth)) return;
     let failedPlacement = false;
     setItems((current) => {
@@ -2615,6 +2561,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
         }
         : {};
       const candidate = constrainItem({ ...nextBase, ...compatiblePosition }, width, depth, layout, genericCarpetFootprintEnabled);
+      if (isCeilingMountedItem(candidate) && isHighSignageVisualItem(candidate)
+        && !ceilingPlacementRegions(width, depth, layout, itemPlacementBounds(candidate), true, hangingSetbackMeters(candidate.dimensions?.hangingSetbackMm)).length) {
+        failedPlacement = true;
+        return current;
+      }
       const others = current.filter((sceneItem) => sceneItem.id !== item.id);
       const blockers = [...others, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems];
       const placed = collidesWithScene(candidate, blockers, candidate.id, width, depth)
@@ -2751,12 +2702,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     }
 
     if (isSignatureArchItem(dragged)) {
-      updateItem(draggingId, dragged.options?.signatureArchWall
-        ? { z: dragCoordinate(point.z) } : { x: dragCoordinate(point.x) });
+      updateItem(draggingId, { archDragPoint: point });
       return;
     }
 
-    updateItem(draggingId, floorDragPatch(point, dragged, width, depth, layout, genericCarpetFootprintEnabled));
+    updateItem(draggingId, floorDragPatch(point, dragged, width, depth, layout, genericCarpetFootprintEnabled), true);
   };
 
   // A LED rail taken from the shop joins the stand's LED composition (same rails, same
@@ -4937,15 +4887,6 @@ function LogoUploadCard({
           </div>
           {imageUrl && onFramingChange && <ImageFramingControls imageUrl={imageUrl} value={imageFraming || {}} aspectRatio={aspectRatio} disabled={disabled || uploading} onChange={onFramingChange} />}
           {spec && <small className="visual-upload-spec">{tr(spec)}</small>}
-          <label className="visual-pending-checkbox">
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={visualPending}
-              onChange={(event) => onVisualPendingChange?.(event.target.checked)}
-            />
-            <span>{t('visual_pending_label')}</span>
-          </label>
           {!removeWithCross && imageUrl && onResetImage && (
             <button className="item-image-reset" type="button" disabled={disabled} onClick={onResetImage}>
               {removeLabel}
@@ -5053,7 +4994,6 @@ function TextureSlotsOptionsPanel({ item, slots: providedSlots = null, uploadSta
   const t = useT();
   const slots = Array.isArray(providedSlots) ? providedSlots : normalizeTextureSlots(item?.dimensions?.textureSlots);
   const values = item?.options?.textureSlotValues || {};
-  const isLightBridge = isLightBridgeItem(item);
   const orderedSlots = [...slots].sort((a, b) => (a.kind === 'color' ? 0 : 1) - (b.kind === 'color' ? 0 : 1));
   if (!slots.length) return null;
   return (
@@ -5147,17 +5087,6 @@ function TextureSlotsOptionsPanel({ item, slots: providedSlots = null, uploadSta
                   onImage={(file) => onImageChange?.(slot, file)}
                 />
                 {value.imageUrl && <ImageFramingControls imageUrl={value.imageUrl} value={value} aspectRatio={slot.aspectRatio} disabled={uploadState?.uploading} onChange={(framing) => onFramingChange?.(slot, framing)} />}
-                {isLightBridge && (
-                  <label className="visual-pending-checkbox texture-slot-pending-checkbox">
-                    <input
-                      type="checkbox"
-                      disabled={uploadState?.uploading}
-                      checked={Boolean(value.visualPending)}
-                      onChange={(event) => onImagePending?.(slot, event.target.checked)}
-                    />
-                    <span>{t('visual_pending_label')}</span>
-                  </label>
-                )}
                 {value.imageUrl && <button type="button" className="item-image-reset" onClick={() => onResetImage?.(slot)}>{tr("Réinitialiser")}</button>}
               </div>
             )}
@@ -5343,7 +5272,6 @@ function SignatureArchOptionCard({ standDepth = Infinity, standWidth = 0, walls 
               <input type="file" aria-label={tr(`Importer — ${label}`)} accept={visualUploadAccept} disabled={busy || !selectedItem} onChange={(event) => { const file = event.target.files?.[0]; if (file && selectedItem) onImage?.(selectedItem, slot, file); event.target.value = ''; }} />
             </label>
             {value.imageUrl && <ImageFramingControls imageUrl={value.imageUrl} value={value} aspectRatio={slot.aspectRatio} disabled={busy} onChange={(framing) => onFramingChange?.(selectedItem, slot, framing)} />}
-            <label className="signature-arch-pending"><input type="checkbox" checked={Boolean(value.visualPending)} disabled={busy || !selectedItem} onChange={(event) => onVisualPending?.(selectedItem, slot, event.target.checked)} /><span>{tr("Je fournirai le visuel plus tard")}</span></label>
             {value.imageName && <small className="signature-arch-image-name">{value.imageName}</small>}
             {value.imageUrl && <button type="button" className="item-image-reset" disabled={busy} onClick={() => onResetImage?.(selectedItem, slot)}>{tr("Réinitialiser")}</button>}
           </section>
@@ -8423,8 +8351,29 @@ function signatureArchWallX(value, item = {}, standWidth = 0) {
   const minX = -Number(standWidth || 0) / 2 + wallThickness - Number(bounds.minX || 0);
   const maxX = Number(standWidth || 0) / 2 - wallThickness - Number(bounds.maxX || 0);
   if (minX > maxX) return Number(item.x || 0);
-  const snapped = Math.round(Number(value || 0) / signatureArchPlacementStep) * signatureArchPlacementStep;
-  return clamp(snapped, minX, maxX);
+  return clamp(Number(value || 0), minX, maxX);
+}
+
+function dragSignatureArch(item, point, blockers, width, depth, layout) {
+  const previous = item.options?.signatureArchWall || 'back';
+  const pointer = point.wallPointer || point;
+  const walls = availableWalls(layout).map((wall) => wall.id);
+  const side = pointer.x < 0 ? 'left' : 'right';
+  const sideDistance = width / 2 - Math.abs(pointer.x);
+  const backDistance = pointer.z + depth / 2;
+  const target = walls.includes(side) && sideDistance < .55 && sideDistance + .15 < backDistance
+    ? side : backDistance < .55 ? 'back' : previous;
+  const arch = { ...item, options: { ...item.options, signatureArchWall: target === 'back' ? undefined : target } };
+  const posed = target === 'back' ? (signatureArchFitsDepth(arch, depth) && {
+    x: signatureArchWallX(point.x, arch, width), z: signatureArchBackWallZ(arch, depth), rotation: 0, rotationLocked: true,
+  }) : signatureArchSidePose({ ...arch, z: point.z }, target, width, depth, layout);
+  if (!posed) return item;
+  const candidate = { ...arch, ...posed };
+  const blocked = (next) => collidesWithScene(next, blockers, item.id, width, depth);
+  if (target === previous) return closestUnblockedDrag(item, candidate, blocked);
+  if (!blocked(candidate)) return candidate;
+  return (target === 'back' ? placeSignatureArchAgainstBackWall(candidate, blockers, width, depth)
+    : placeSignatureArchAlongSide(candidate, target, blockers, width, depth, layout)) || item;
 }
 
 function signatureArchSidePose(item, side, width, depth, layout) {
@@ -8529,6 +8478,22 @@ function isPrestigeArchItem(item = {}) {
 function isPrestigeHighSignItem(item = {}) {
   const text = normalizedItemText(item);
   return text.includes('enseigne') && (text.includes('haute') || text.includes('suspend'));
+}
+
+function withHangingSetback(entry, setbackMm) {
+  const variants = entry.dimensions?.variantAssets;
+  if (!isHighSignageVisualItem(entry) && !variants?.length) return entry;
+  return { ...entry, dimensions: { ...entry.dimensions, hangingSetbackMm: setbackMm ?? 500,
+    ...(variants?.length ? { variantAssets: variants.map(variant => withHangingSetback(variant, setbackMm)) } : {}),
+  } };
+}
+
+function filterHallRestrictedVariants(entry, hall, salon) {
+  if (assetHallRestriction(entry, hall, salon)?.mode === 'hide') return null;
+  const variants = entry.dimensions?.variantAssets;
+  if (!variants?.length) return entry;
+  const visible = variants.map(variant => filterHallRestrictedVariants(variant, hall, salon)).filter(Boolean);
+  return visible.length ? { ...entry, dimensions: { ...entry.dimensions, variantAssets: visible } } : null;
 }
 
 function isHighSignageVisualItem(item = {}) {
@@ -10153,7 +10118,7 @@ function validationCounterLogoVisualStatus(item = null) {
   if (!item || !isWoodReceptionDeskItem(item) || !counterLogoOptionActive(item)) return null;
   const visualPending = Boolean(item?.options?.binary3VisualPending);
   const hasLogo = Boolean(item?.options?.binary3ImageUrl || item?.options?.binary3ImageName);
-  if (visualPending) return { label: 'Logo à remettre plus tard', tone: 'missing' };
+  if (visualPending) return { label: 'Logo manquant', tone: 'missing' };
   return validationVisualStatus(false, hasLogo);
 }
 
@@ -10952,7 +10917,7 @@ function ReserveOptionCard({ rule, selectedOptionType = '', options = {}, catalo
       <strong className="reserve-choice-title">{tr("Taille")}</strong>
       <div className="reserve-choice-list">
         {rows.map((row) => {
-          const selected = !noneSelected && (row.included ? !selectedOptionType : selectedOptionType === row.type);
+          const selected = row.meterCover ? (!selectedOptionType || noneSelected) : !noneSelected && (row.included ? !selectedOptionType : selectedOptionType === row.type);
           return (
             <button
               key={row.key}
@@ -10963,7 +10928,7 @@ function ReserveOptionCard({ rule, selectedOptionType = '', options = {}, catalo
             >
               <span className="reserve-choice-radio" aria-hidden="true">{selected ? <span /> : null}</span>
               <span className="reserve-choice-copy">
-                <strong>{tr("Réserve")} <b>{tr(row.areaLabel)}</b></strong>
+                <strong>{row.meterCover ? tr("Cache compteur") : <>{tr("Réserve")} <b>{tr(row.areaLabel)}</b></>}</strong>
                 <small>{tr(row.description)}</small>
               </span>
               <span className={row.included && row.price === 0 ? 'reserve-choice-price included' : 'reserve-choice-price'}>
@@ -10974,14 +10939,14 @@ function ReserveOptionCard({ rule, selectedOptionType = '', options = {}, catalo
         })}
       </div>
 
-      <button
+      {!rule?.meterCoverIncluded && <button
         type="button"
         className={noneSelected ? 'reserve-remove-button active' : 'reserve-remove-button'}
         disabled={disabled || (!rule?.includedType && !selectedOptionType)}
         onClick={() => onChange(noneSelected ? '' : '__none__')}
       >
         {noneSelected ? <><Plus size={15} /> {t('reserve_restore')}</> : <><X size={15} /> {t('reserve_remove')}</>}
-      </button>
+      </button>}
     </div>
   );
 }
@@ -11033,13 +10998,14 @@ function reserveOptionSummary(options = {}) {
 
 function FormulaIncludedBox({ includedRow, compact = false }) {
   const t = useT();
+  const tr = useUiText();
   return (
     <div className={`formula-included-box open${compact ? ' compact' : ''}`}>
       <header>
         <span><b>!</b> {t('formula_title')}</span>
       </header>
       <div>
-        {includedRow ? (
+        {includedRow?.meterCover ? <p>{tr('Cache compteur')}</p> : includedRow ? (
           <>
             <p>{t('formula_reserve_included', { area: includedRow.areaLabel })}</p>
             {t('formula_reserve_detail') && <p>{t('formula_reserve_detail')}</p>}
@@ -11053,7 +11019,9 @@ function FormulaIncludedBox({ includedRow, compact = false }) {
 }
 
 function reserveChoiceRows(rule, catalog = [], salonLabel = '') {
-  const rows = [];
+  const rows = rule?.meterCoverIncluded ? [{
+    key: 'included-meter-cover', type: '__meter_cover__', meterCover: true, included: true, price: 0, area: 0, description: '',
+  }] : [];
   if (rule?.includedType) {
     const entry = findCatalogEntry(catalog, rule.includedType);
     const billable = Boolean(rule.chargeIncluded || isSignaturePackLabel(salonLabel));
@@ -11268,7 +11236,6 @@ function PartitionHeadVisualUpload({ row, visual = {}, uploading = false, disabl
   const tr = useUiText();
   const t = useT();
   const hasImage = Boolean(visual.headMainImageUrl);
-  const pending = Boolean(visual.visualPending);
   return (
     <div className="partition-head-upload-block partition-head-upload-block-v2">
       <div className="partition-head-upload-title">
@@ -11297,15 +11264,6 @@ function PartitionHeadVisualUpload({ row, visual = {}, uploading = false, disabl
         )}
       </div>
       {hasImage && <ImageFramingControls imageUrl={visual.headMainImageUrl} value={visual.headMainImageFraming || {}} aspectRatio={row.aspectRatio} disabled={disabled || uploading} onChange={onFramingChange} />}
-      {showPending && <label className="visual-pending-checkbox partition-head-pending-v2">
-        <input
-          type="checkbox"
-          disabled={disabled}
-          checked={pending}
-          onChange={(event) => onPending?.(event.target.checked)}
-        />
-        <span>{t('visual_pending_label')}</span>
-      </label>}
       {visual.headMainImageName && <small className="partition-head-file-name">{visual.headMainImageName}</small>}
     </div>
   );
@@ -11496,7 +11454,6 @@ function WallCoverOptionCard({ surfaces = [], covers = {}, previews = {}, upload
 
   return (
     <div className="wall-cover-card">
-      {includedLabel && <div className="wall-cover-info-box success"><strong><b>i</b>{tr(includedLabel)}{tr(". Au-delà, facturation de")} {tr(unitPrice)} {tr("€/m linéaire.")}</strong></div>}
       <div className="wall-cover-head">
         <div>
           <strong>{t('wall_cover_title')}</strong>
@@ -11504,8 +11461,9 @@ function WallCoverOptionCard({ surfaces = [], covers = {}, previews = {}, upload
         </div>
       </div>
 
-      <div className="wall-cover-info-box">
-        <span><b>!</b>{tr("Cliquez sur")} <strong>{tr("importer")}</strong> {tr("pour visualiser votre fichier dans la scène 3D et il nous sera envoyé automatiquement. Vous n’avez pas de fichier ? Pas de panique. Cliquez simplement sur \"je fournirai le visuel plus tard\" et nous reviendrons vers vous ultérieurement.")}</span>
+      <div className="wall-cover-guidance">
+        {includedLabel && <div><Info size={15} aria-hidden="true" /><p><strong>{tr(includedLabel)}</strong><span>{tr("Au-delà :")} {tr(formatNumber(unitPrice))} {tr("€ HT par mètre linéaire.")}</span></p></div>}
+        <div><Upload size={15} aria-hidden="true" /><p><strong>{tr("Importer un visuel")}</strong><span>{tr("Votre fichier s’affiche sur la scène 3D et nous est transmis automatiquement.")}</span></p></div>
       </div>
 
       {activeMl > 0 && (
@@ -11523,7 +11481,6 @@ function WallCoverOptionCard({ surfaces = [], covers = {}, previews = {}, upload
         const enabled = wallCoverEnabledForSurface(covers, surface);
         const { total: price } = wallCoverQuote([surface], 0, unitPrice);
         const preview = wallCoverPreviewForSurface(previews, surface);
-        const pending = Boolean(covers?.[surface.id]?.visualPending || (surface.sourceWall && covers?.[surface.sourceWall]?.visualPending));
         const upload = uploadState[surface.id] || {};
         const busy = disabled || upload.uploading;
         return (
@@ -11571,15 +11528,6 @@ function WallCoverOptionCard({ surfaces = [], covers = {}, previews = {}, upload
             {preview?.url && <ImageFramingControls imageUrl={preview.url} value={preview} fit={surface.kind === 'reserve-door' ? 'contain' : 'cover'}
               aspectRatio={surface.width / (surface.kind === 'reserve-door' ? surface.height : Math.max(0.1, surface.height - baseboardHeight))}
               disabled={busy} onChange={(framing) => onFramingChange?.(surface.id, framing)} />}
-            <label className="visual-pending-checkbox wall-cover-pending">
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={pending}
-                onChange={(event) => onPending?.(surface.id, event.target.checked)}
-              />
-              <span>{t('wall_cover_pending_visual')}</span>
-            </label>
           </div>
         );
       })}
@@ -11856,7 +11804,7 @@ function carpetGroupDescription(label = '') {
 }
 
 const adminTabStorageKey = 'standing-admin-active-tab';
-const adminTabs = ['dashboard', 'salons', 'clients', 'requests', 'objects', 'presets', 'users', 'monday'];
+const adminTabs = ['dashboard', 'salons', 'clients', 'requests', 'bat-feedback', 'objects', 'presets', 'users', 'monday'];
 
 function rememberedAdminBatSceneId() {
   return window.history.state?.adminBatSceneId || '';
@@ -11896,6 +11844,8 @@ function DesignerDashboard({ user, adminProfile }) {
   const [assets, setAssets] = useState([]);
   const [filters, setFilters] = useState({ search: '', salon: '' });
   const [loading, setLoading] = useState(true);
+  const [feedbackScene, setFeedbackScene] = useState(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const profile = getAdminProfile(user, adminProfile);
 
@@ -11926,7 +11876,8 @@ function DesignerDashboard({ user, adminProfile }) {
         </a>
         <div className="admin-sidebar-product">Espace Dessinateur</div>
         <nav className="admin-sidebar-nav" aria-label="Navigation dessinateur">
-          <button className="active" type="button"><LayoutDashboard size={16} />Scènes à consulter</button>
+          <button className={!feedbackOpen ? 'active' : ''} type="button" onClick={() => setFeedbackOpen(false)}><LayoutDashboard size={16} />Scènes à consulter</button>
+          <button className={feedbackOpen ? 'active' : ''} type="button" onClick={() => setFeedbackOpen(true)}><MessageSquare size={16} />Retours BAT</button>
         </nav>
         <div className="admin-sidebar-user-wrap">
           <button className="admin-sidebar-user" type="button" onClick={() => setAccountOpen((open) => !open)}>
@@ -11943,11 +11894,12 @@ function DesignerDashboard({ user, adminProfile }) {
       <section className="admin-main-panel">
         <header className="admin-topbar-new">
           <div>
-            <h1>Scènes exposants</h1>
-            <p>Consultation en lecture seule pour préparer les BAT.</p>
+            <h1>{feedbackOpen ? 'Retours BAT' : 'Scènes exposants'}</h1>
+            <p>{feedbackOpen ? 'Corrections internes, invisibles aux exposants.' : 'Consultation en lecture seule pour préparer les BAT.'}</p>
           </div>
         </header>
         <div className="admin-page-content">
+          {feedbackOpen ? <AdminBatFeedbackList scenes={scenes} /> : <>
           <section className="admin-clients-search-card">
             <div>
               <Search size={16} />
@@ -11982,14 +11934,17 @@ function DesignerDashboard({ user, adminProfile }) {
                   <div className="client-row-actions">
                     <a href={sceneShareUrl(scene)} target="_blank" rel="noreferrer">Voir la scène</a>
                     <button type="button" onClick={async () => downloadSceneTechnicalPlan(await loadSceneForAdminAction(scene), assets)}>Télécharger BAT</button>
+                    <button type="button" onClick={() => setFeedbackScene(scene)}>Retour BAT</button>
                   </div>
                 </article>
               ))}
               {!filteredScenes.length && <div className="admin-empty-row">Aucune scène trouvée.</div>}
             </section>
           )}
+          </>}
         </div>
       </section>
+      {feedbackScene && <AdminBatFeedbackDialog scene={feedbackScene} onClose={() => setFeedbackScene(null)} />}
     </main>
   );
 }
@@ -11999,6 +11954,9 @@ function AdminDashboard({ user, adminProfile }) {
   const [scenesLoaded, setScenesLoaded] = useState(false);
   const [clients, setClients] = useState([]);
   const [clientsLoaded, setClientsLoaded] = useState(false);
+  const [testMembers, setTestMembers] = useState(() => new Set());
+  const [testMembersError, setTestMembersError] = useState('');
+  const [feedbackScene, setFeedbackScene] = useState(null);
   const [adminUsers, setAdminUsers] = useState([]);
   const [adminUsersError, setAdminUsersError] = useState('');
   const [adminAudit, setAdminAudit] = useState([]);
@@ -12023,6 +11981,17 @@ function AdminDashboard({ user, adminProfile }) {
   const mondaySyncInFlight = useRef(false);
   const [assetUploadState, setAssetUploadState] = useState({ loading: false, message: '', error: '' });
   const profile = getAdminProfile(user, adminProfile);
+  const productionOnlySalons = useMemo(() => productionSalons(salons, testMembers), [salons, testMembers]);
+  const productionScenes = useMemo(() => scenes.filter(scene => !isTestScene(scene, testMembers)), [scenes, testMembers]);
+  const toggleTestMember = async (email, checked) => {
+    await setTestMemberEmail(email, checked);
+    const key = email.trim().toLowerCase();
+    setTestMembers(current => {
+      const next = new Set(current);
+      if (checked) next.add(key); else next.delete(key);
+      return next;
+    });
+  };
   const packFilterChoices = useMemo(() => adminPackAssignmentChoices(salons), [salons]);
   const setTab = (nextTab) => {
     rememberAdminTab(nextTab);
@@ -12038,6 +12007,7 @@ function AdminDashboard({ user, adminProfile }) {
   }, [filters]);
 
   useEffect(() => {
+    listTestMemberEmails().then(rows => setTestMembers(new Set(rows))).catch(() => setTestMembersError('Le statut des membres de test est indisponible.'));
     listClients({}).then(setClients).catch((error) => console.error('Client list failed', error)).finally(() => setClientsLoaded(true));
     listSalons({}).then(setSalons).catch((error) => console.error('Salon list failed', error));
     listAdminUsers().then((rows) => { setAdminUsers(rows); setAdminUsersError(''); }).catch((error) => setAdminUsersError(error.message || 'Liste des utilisateurs indisponible.'));
@@ -12306,6 +12276,7 @@ function AdminDashboard({ user, adminProfile }) {
           <button className={tab === 'salons' ? 'active' : ''} onClick={() => setTab('salons')}><CalendarDays size={16} />Salons</button>
           <button className={tab === 'clients' ? 'active' : ''} onClick={() => setTab('clients')}><Users size={16} />Exposants</button>
           <button className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')}><MessageSquare size={16} />Demandes</button>
+          <button className={tab === 'bat-feedback' ? 'active' : ''} onClick={() => setTab('bat-feedback')}><MessageSquare size={16} />Retours BAT</button>
           <span className="admin-nav-group-label">Contenu</span>
           <button className={tab === 'objects' ? 'active' : ''} onClick={() => setTab('objects')}><Box size={16} />Assets 3D</button>
           <button className={tab === 'presets' ? 'active' : ''} onClick={() => setTab('presets')}><LayoutDashboard size={16} />Packs</button>
@@ -12334,15 +12305,20 @@ function AdminDashboard({ user, adminProfile }) {
           </div>
           <div className="admin-topbar-actions">
             {tab === 'dashboard' && <div className="admin-dashboard-year" aria-label="Année du dashboard"><button type="button" aria-label="Année précédente" onClick={() => setDashboardYear((year) => year - 1)}><ChevronLeft size={16} /></button><strong>{dashboardYear}</strong>{dashboardYear === new Date().getFullYear() && <span>En cours</span>}<button type="button" aria-label="Année suivante" onClick={() => setDashboardYear((year) => year + 1)}><ChevronRight size={16} /></button></div>}
-            {(tab === 'dashboard' || tab === 'salons' || tab === 'clients' || tab === 'objects' || tab === 'users' || tab === 'monday') && <label className="admin-global-search"><Search size={17} /><input aria-label="Rechercher" placeholder="Rechercher..." value={adminSearch} onChange={(event) => setAdminSearch(event.target.value)} /></label>}
+            {(tab === 'dashboard' || tab === 'salons' || tab === 'clients' || tab === 'objects' || tab === 'users' || tab === 'monday' || tab === 'bat-feedback') && <label className="admin-global-search"><Search size={17} /><input aria-label="Rechercher" placeholder="Rechercher..." value={adminSearch} onChange={(event) => setAdminSearch(event.target.value)} /></label>}
           </div>
         </header>
 
         <div className="admin-page-content">
-          {tab === 'dashboard' && <AdminDashboardHome scenes={scenes} salons={salons} year={dashboardYear} search={adminSearch} onOpenRequests={() => setTab('requests')} onOpenSalon={(salon) => { setTab('salons'); setOpenSalonName(salon.name); }} />}
+          {testMembersError && ['dashboard', 'salons', 'clients', 'users'].includes(tab) && <p className="sync-result error" role="alert">{testMembersError} Les statistiques peuvent inclure des scènes de test.</p>}
+          {tab === 'bat-feedback' && <AdminBatFeedbackList scenes={scenes} users={adminUsers} search={adminSearch} onOpenBat={scene => { setTab("clients"); rememberAdminBatScene(scene.id); }} />}
+          {tab === 'dashboard' && <AdminDashboardHome scenes={productionScenes} salons={productionOnlySalons} year={dashboardYear} search={adminSearch} onOpenRequests={() => setTab('requests')} onOpenSalon={(salon) => { setTab('salons'); setOpenSalonName(salon.name); }} />}
           {tab === 'salons' && (
             <AdminSalonsView
               salons={salons}
+              testMembers={testMembers}
+              onBatFeedback={setFeedbackScene}
+              onSaveSetback={async (salonId, millimetres) => { await saveSalonHangingSetback(salonId, millimetres); await refreshSalons(); }}
               assets={assets}
               search={adminSearch}
               selectedSalonName={openSalonName}
@@ -12373,7 +12349,7 @@ function AdminDashboard({ user, adminProfile }) {
               onSalonChanged={refreshSalons}
             />
           )}
-          {tab === 'clients' && <AdminClientsView clients={clients} scenes={scenes} assets={assets} assetsLoaded={assetsLoaded} sceneListsLoaded={scenesLoaded && clientsLoaded} filters={filters} salonChoices={salonFilterChoices} packChoices={packFilterChoices} updateFilter={updateFilter} search={adminSearch} syncState={syncState} onSyncMonday={runMondaySync} onDeleteScene={deleteAdminScene} onReopenScene={reopenAdminScene} />}
+          {tab === 'clients' && <AdminClientsView testMembers={testMembers} onBatFeedback={setFeedbackScene} clients={clients} scenes={scenes} assets={assets} assetsLoaded={assetsLoaded} sceneListsLoaded={scenesLoaded && clientsLoaded} filters={filters} salonChoices={salonFilterChoices} packChoices={packFilterChoices} updateFilter={updateFilter} search={adminSearch} syncState={syncState} onSyncMonday={runMondaySync} onDeleteScene={deleteAdminScene} onReopenScene={reopenAdminScene} />}
           {tab === 'objects' && (
             <AdminObjectsView
               assets={assets}
@@ -12412,11 +12388,115 @@ function AdminDashboard({ user, adminProfile }) {
               }}
             />
           )}
-          {tab === 'users' && <AdminUsersView users={adminUsers} usersError={adminUsersError} auditEvents={adminAudit} auditError={adminAuditError} auditHasMore={adminAuditHasMore} auditLoading={adminAuditLoading} auditFilters={adminAuditFilters} onAuditFiltersChange={setAdminAuditFilters} onLoadMoreAudit={loadMoreAdminAudit} search={adminSearch} canManage={isSuperAdmin(adminProfile?.role_label)} currentUserId={user?.id} onSaveUser={saveAdminUserProfile} onDeleteUser={deleteAdminUser} />}
+          {tab === 'users' && <AdminUsersView testMembers={testMembers} onTestMember={toggleTestMember} users={adminUsers} usersError={adminUsersError} auditEvents={adminAudit} auditError={adminAuditError} auditHasMore={adminAuditHasMore} auditLoading={adminAuditLoading} auditFilters={adminAuditFilters} onAuditFiltersChange={setAdminAuditFilters} onLoadMoreAudit={loadMoreAdminAudit} search={adminSearch} canManage={isSuperAdmin(adminProfile?.role_label)} currentUserId={user?.id} onSaveUser={saveAdminUserProfile} onDeleteUser={deleteAdminUser} />}
         </div>
       </section>
+      {feedbackScene && <AdminBatFeedbackDialog scene={feedbackScene} users={adminUsers} onClose={() => setFeedbackScene(null)} />}
     </main>
   );
+}
+
+function AdminTestClassFilter({ value = 'production', onChange }) {
+  if (!onChange) return null;
+  return <select className="admin-salon-hall-filter" aria-label="Type de scènes" value={value || 'production'} onChange={event => onChange(event.target.value)}>
+    <option value="production">Hors test</option><option value="test">Scènes de test</option><option value="all">Toutes les scènes</option>
+  </select>;
+}
+
+function AdminSalonSetback({ salon, onSave }) {
+  const [value, setValue] = useState(String(salon.hanging_setback_mm ?? 500));
+  const [state, setState] = useState({ busy: false, error: '', saved: false });
+  return <form className="admin-salon-create-card admin-hanging-setback" onSubmit={async event => {
+    event.preventDefault();
+    setState({ busy: true, error: '', saved: false });
+    try { await onSave(salon.id, Number(value)); setState({ busy: false, error: '', saved: true }); }
+    catch (error) { setState({ busy: false, error: error.message || 'Impossible d’enregistrer le retrait.', saved: false }); }
+  }}>
+    <label>Retrait des enseignes hautes (mm)<input type="number" min="0" max="3000" step="1" required value={value} onChange={event => { setValue(event.target.value); setState({ busy: false, error: '', saved: false }); }} disabled={state.busy} /></label>
+    <p>Mesuré depuis le bord extérieur de l’enseigne, sur les quatre côtés du stand.</p>
+    <button className="admin-outline-v2" type="submit" disabled={state.busy}>{state.busy ? 'Enregistrement…' : 'Enregistrer le retrait'}</button>
+    {state.error && <p role="alert">{state.error}</p>}{state.saved && <p role="status">Retrait enregistré.</p>}
+  </form>;
+}
+
+function AdminBatFeedbackList({ scenes = [], users = [], search = '', sceneId = '', refresh = 0, onOpenBat }) {
+  const [rows, setRows] = useState([]);
+  const [filter, setFilter] = useState(sceneId ? 'all' : 'open');
+  const [state, setState] = useState({ loading: true, id: '', error: '' });
+  useEffect(() => {
+    let live = true;
+    setState({ loading: true, id: '', error: '' });
+    listBatFeedback(sceneId)
+      .then(items => { if (live) { setRows(items); setState({ loading: false, id: '', error: '' }); } })
+      .catch(error => { if (live) setState({ loading: false, id: '', error: error.message || 'Retours BAT indisponibles.' }); });
+    return () => { live = false; };
+  }, [sceneId, refresh]);
+  const sceneMap = new Map(scenes.map(scene => [scene.id, scene]));
+  const userMap = new Map(users.map(user => [user.auth_user_id, user]));
+  const label = scene => scene?.project_name || scene?.client_name || 'Scène';
+  const query = normalizeTextValue(search);
+  const visible = rows.filter(row => (filter === 'all' || row.resolved === (filter === 'resolved')) && normalizeTextValue(
+    [row.body, label(sceneMap.get(row.scene_id)), sceneMap.get(row.scene_id)?.salon].join(' ')
+  ).includes(query));
+  return <section className="admin-bat-feedback">
+    {!sceneId && <div className="admin-salon-detail-section-heading"><div><h3>Corrections à suivre</h3><p>Commentaires internes, jamais envoyés aux exposants.</p></div>
+      <select aria-label="Statut des retours BAT" value={filter} onChange={event => setFilter(event.target.value)}>
+        <option value="open">À traiter</option><option value="resolved">Traités</option><option value="all">Tous les retours</option>
+      </select></div>}
+    {state.loading && <p role="status">Chargement des retours…</p>}
+    {state.error && <p className="sync-result error" role="alert">{state.error}</p>}
+    {!state.loading && !state.error && !visible.length && <p className="admin-empty-row">Aucun retour BAT.</p>}
+    {visible.map(row => {
+      const scene = sceneMap.get(row.scene_id);
+      const author = userMap.get(row.author_id);
+      return <article className="admin-bat-feedback-row" key={row.id}><div>
+        {!sceneId && <strong>{label(scene)} · {scene?.event_name || scene?.salon || row.scene_id}</strong>}
+        <small>{row.resolved ? 'Traité' : 'À traiter'} · {adminUserDateTime(row.created_at)}{author ? ` · ${author.display_name || author.email}` : ''}</small>
+        <p>{row.body}</p>
+      </div><div className="admin-bat-feedback-actions">
+        {onOpenBat && scene && <button className="admin-outline-v2" type="button" onClick={() => onOpenBat(scene)}>Ouvrir le BAT</button>}
+        <button className="admin-outline-v2" disabled={Boolean(state.id) || state.loading} type="button" onClick={async () => {
+          setState({ loading: false, id: row.id, error: '' });
+          try {
+            const updated = await resolveBatFeedback(row.id, !row.resolved);
+            setRows(current => current.map(item => item.id === row.id ? updated : item));
+            setState({ loading: false, id: '', error: '' });
+          } catch (error) { setState({ loading: false, id: '', error: error.message || 'Modification impossible.' }); }
+        }}>{row.resolved ? 'Rouvrir' : 'Marquer comme traité'}</button>
+      </div></article>;
+    })}
+  </section>;
+}
+
+function AdminBatFeedbackDialog({ scene, users, onClose }) {
+  const [body, setBody] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const handler = event => { if (event.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [busy, onClose]);
+  return <div className="admin-bat-feedback-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+    <section className="admin-bat-feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-bat-feedback-title">
+      <header className="admin-salon-detail-section-heading"><div><h2 id="admin-bat-feedback-title">Retour BAT</h2><p>{scene.project_name || scene.client_name} · Équipe interne uniquement</p></div>
+        <button type="button" className="admin-outline-v2" disabled={busy} onClick={onClose} aria-label="Fermer"><X size={17} /></button></header>
+      <form className="admin-bat-feedback-form" onSubmit={async event => {
+        event.preventDefault();
+        if (!body.trim() || busy) return;
+        setBusy(true); setError('');
+        try { await addBatFeedback(scene.id, body); setBody(''); setRefresh(current => current + 1); }
+        catch (problem) { setError(problem.message || 'Impossible d’ajouter le retour.'); }
+        finally { setBusy(false); }
+      }}>
+        <label>Correction à apporter<textarea autoFocus required maxLength={4000} rows={4} value={body} onChange={event => setBody(event.target.value)} /></label>
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" className="admin-primary-v2" disabled={busy || !body.trim()}>{busy ? 'Enregistrement…' : 'Ajouter le retour'}</button>
+      </form>
+      <AdminBatFeedbackList sceneId={scene.id} users={users} refresh={refresh} />
+    </section>
+  </div>;
 }
 
 function adminTitle(tab) {
@@ -12425,6 +12505,7 @@ function adminTitle(tab) {
     salons: 'Salons',
     clients: 'Exposants',
     requests: 'Demandes',
+    'bat-feedback': 'Retours BAT',
     objects: 'Assets 3D',
     presets: 'Packs',
     users: 'Utilisateurs et journal d’audit',
@@ -12438,6 +12519,7 @@ function adminSubtitle(tab) {
   if (tab === 'salons') return 'Gestion des salons et de leurs configurations';
   if (tab === 'presets') return 'Gestion des packs globaux et de leur activation par salon';
   if (tab === 'clients') return 'Exposants synchronisés et configurations associées';
+  if (tab === 'bat-feedback') return 'Commentaires et corrections internes sur les BAT';
   if (tab === 'requests') return 'Demandes exposants à traiter avant validation finale';
   if (tab === 'users') return 'Comptes, rôles et accès aux salons';
   if (tab === 'monday') return 'Synchronisation des tableaux salon';
@@ -12693,12 +12775,13 @@ function AdminSalonRow({ title, detail, status, muted }) {
   );
 }
 
-function AdminSalonsView({ salons, assets = [], search = '', selectedSalonName = '', onSelectedSalonName, onCreateSalon, onDeleteSalon, onOpenSalon, onOpenPacks, onActivatePack, onOpenAssets, onOpenMonday }) {
+function AdminSalonsView({ salons, testMembers = new Set(), onSaveSetback, onBatFeedback, assets = [], search = '', selectedSalonName = '', onSelectedSalonName, onCreateSalon, onDeleteSalon, onOpenSalon, onOpenPacks, onActivatePack, onOpenAssets, onOpenMonday }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [view, setView] = useState('salons');
   const [detailTab, setDetailTab] = useState('overview');
   const [standFilter, setStandFilter] = useState('');
   const [standSearch, setStandSearch] = useState('');
+  const [testMode, setTestMode] = useState('production');
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [draft, setDraft] = useState(() => ({ name: '', year: new Date().getFullYear(), location: '', status: 'draft' }));
   const [creatorState, setCreatorState] = useState({ loading: false, message: '', error: '' });
@@ -12707,16 +12790,18 @@ function AdminSalonsView({ salons, assets = [], search = '', selectedSalonName =
   const normalizedSearch = normalizeTextValue(search);
   const filteredSalons = salons.filter((salon) => {
     if (statusFilter && salon.status !== statusFilter) return false;
+    if (testMode === 'test' && !(salon.scenes || []).some(scene => isTestScene(scene, testMembers))) return false;
     if (!normalizedSearch) return true;
     return normalizeTextValue([salon.name, salon.location, ...(salon.offers || []).map((offer) => offer.name)].join(' ')).includes(normalizedSearch);
   });
+  const productionForCards = productionSalons(filteredSalons, testMembers);
   const packChoices = [...new Map([
     ...(salons[0]?.packDefinitions || []).map((pack) => [normalizeTextValue(pack.name), pack.name]),
     ...salons.flatMap((salon) => adminSalonStandPacks(salon)).map((pack) => [pack.key, pack.name]),
   ]).entries()].sort((a, b) => a[1].localeCompare(b[1], 'fr'));
   const packGroups = packChoices.map(([key, name]) => ({
     key, name,
-    salons: filteredSalons.map((salon) => ({ salon, pack: adminSalonStandPacks(salon).find((entry) => entry.key === key) })).filter((entry) => entry.pack),
+    salons: productionForCards.map((salon) => ({ salon, pack: adminSalonStandPacks(salon).find((entry) => entry.key === key) })).filter((entry) => entry.pack),
   })).filter((group) => !normalizedSearch || normalizeTextValue(group.name).includes(normalizedSearch) || group.salons.length);
 
   const submitSalon = async (event) => {
@@ -12748,7 +12833,7 @@ function AdminSalonsView({ salons, assets = [], search = '', selectedSalonName =
     }
   };
   if (selectedSalon) return <AdminSalonDetail
-    salon={selectedSalon} assets={assets} search={search} detailTab={detailTab} onDetailTab={setDetailTab}
+    salon={selectedSalon} testMembers={testMembers} testMode={testMode} onTestMode={setTestMode} onSaveSetback={onSaveSetback} onBatFeedback={onBatFeedback} assets={assets} search={search} detailTab={detailTab} onDetailTab={setDetailTab}
     standFilter={standFilter} onStandFilter={setStandFilter} standSearch={standSearch} onStandSearch={setStandSearch}
     onOpenPacks={onOpenPacks} onActivatePack={onActivatePack} onOpenAssets={onOpenAssets} onOpenMonday={onOpenMonday}
     onDelete={() => removeSalon(selectedSalon)} deleting={deletingSalonId === selectedSalon.id} error={creatorState.error}
@@ -12762,6 +12847,7 @@ function AdminSalonsView({ salons, assets = [], search = '', selectedSalonName =
         ].map(([value, label]) => <button type="button" key={value} aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}>{label}</button>)}
       </div>
       <div className="admin-salons-v2-tools">
+        <AdminTestClassFilter value={testMode} onChange={setTestMode} />
         <div className="admin-salon-view-toggle" role="group" aria-label="Organisation par salon ou pack">
           <button type="button" aria-pressed={view === 'salons'} onClick={() => setView('salons')}>Salons</button>
           <button type="button" aria-pressed={view === 'packs'} onClick={() => setView('packs')}>Packs</button>
@@ -12779,7 +12865,7 @@ function AdminSalonsView({ salons, assets = [], search = '', selectedSalonName =
     {creatorState.message && <div className="preset-library-feedback success">{creatorState.message}</div>}
     {creatorState.error && <div className="preset-library-feedback error">{creatorState.error}</div>}
     {view === 'salons' ? <div className="admin-salon-v2-grid">
-      {filteredSalons.map((salon) => <AdminSalonV2Card key={salon.id || salon.name} salon={salon} onOpen={() => { setDetailTab(adminSalonStandPacks(salon).length ? 'overview' : 'packs'); onOpenSalon?.(salon); }} />)}
+      {productionForCards.map((salon) => <AdminSalonV2Card key={salon.id || salon.name} salon={salon} onOpen={() => { setDetailTab(adminSalonStandPacks(salon).length ? 'overview' : 'packs'); onOpenSalon?.(salon); }} />)}
       {!filteredSalons.length && <div className="admin-empty-row">Aucun salon trouvé avec ces filtres.</div>}
     </div> : <div className="admin-salon-v2-grid">
       {packGroups.map((group) => <AdminPackV2Card key={group.key} group={group} onOpenSalon={(salon) => { setDetailTab('overview'); onOpenSalon?.(salon); }} onOpenPacks={onOpenPacks} />)}
@@ -12843,17 +12929,20 @@ function AdminPackV2Card({ group, onOpenSalon, onOpenPacks }) {
   </article>;
 }
 
-function AdminSalonDetail({ salon, assets, search, detailTab, onDetailTab, standFilter, onStandFilter, standSearch, onStandSearch, onOpenPacks, onActivatePack, onOpenAssets, onOpenMonday, onDelete, deleting, error }) {
-  const packs = adminSalonStandPacks(salon);
-  const scenes = salon.scenes || [];
-  const complete = adminSalonCompletedScenes(salon);
-  const pendingBat = salonPendingBatCount(salon);
+function AdminSalonDetail({ salon, testMembers = new Set(), testMode = 'production', onTestMode, onSaveSetback, onBatFeedback, assets, search, detailTab, onDetailTab, standFilter, onStandFilter, standSearch, onStandSearch, onOpenPacks, onActivatePack, onOpenAssets, onOpenMonday, onDelete, deleting, error }) {
+  const [production] = productionSalons([salon], testMembers);
+  const packs = adminSalonStandPacks(production);
+  const scenes = production.scenes;
+  const complete = adminSalonCompletedScenes(production);
+  const listedScenes = (salon.scenes || []).filter(scene => testMode === 'all' || isTestScene(scene, testMembers) === (testMode === 'test'));
+  const listedSalon = { ...salon, scenes: listedScenes };
+  const listedComplete = new Set(adminSalonCompletedScenes(listedSalon));
   const batValidated = scenes.filter((scene) => scene.client_status === 'bat_validated' || scene.status === 'validated').length;
   const amount = complete.reduce((sum, scene) => sum + Number(scene.source_payload?.pricing?.total || 0), 0);
   const searchTerms = [search, standSearch].map(normalizeTextValue).filter(Boolean);
-  const filteredScenes = scenes.filter((scene) => {
-    if (standFilter === 'complete' && !complete.includes(scene)) return false;
-    if (standFilter === 'progress' && complete.includes(scene)) return false;
+  const filteredScenes = listedScenes.filter((scene) => {
+    if (standFilter === 'complete' && !listedComplete.has(scene)) return false;
+    if (standFilter === 'progress' && listedComplete.has(scene)) return false;
     if (standFilter && !['complete', 'progress'].includes(standFilter) && normalizeTextValue(adminScenePackName(scene, salon)) !== standFilter) return false;
     const text = normalizeTextValue([scene.project_name, scene.client_name, scene.client_email, adminScenePackName(scene, salon), sceneHallLabel(scene, scene.source_payload?.contactDetails || {}), sceneStandNumber(scene), sceneAisleNumber(scene)].join(' '));
     return searchTerms.every((term) => text.includes(term));
@@ -12870,12 +12959,13 @@ function AdminSalonDetail({ salon, assets, search, detailTab, onDetailTab, stand
         <div><h3>Packs du salon</h3><p>Active les packs dont tu as besoin pour ce salon.</p></div>
         <button className="admin-outline-v2" type="button" onClick={() => onDetailTab('packs')}><Plus size={15} /> Activer un pack</button>
       </div>}
-      <div className="admin-salon-detail-summary"><div className="admin-salon-detail-stats"><AdminSalonStat label="Exposants inscrits" value={salonExhibitorCount(salon)} /><AdminSalonStat label="Configs terminées" value={complete.length} total={scenes.length} /><AdminSalonStat label="BAT validés" value={batValidated} total={complete.length} /><AdminSalonStat label="Total estimé HT" value={`${amount.toLocaleString('fr-FR')} €`} /></div>
+      <div className="admin-salon-detail-summary"><div className="admin-salon-detail-stats"><AdminSalonStat label="Exposants inscrits" value={salonExhibitorCount(production)} /><AdminSalonStat label="Configs terminées" value={complete.length} total={scenes.length} /><AdminSalonStat label="BAT validés" value={batValidated} total={complete.length} /><AdminSalonStat label="Total estimé HT" value={`${amount.toLocaleString('fr-FR')} €`} /></div>
       <div className="admin-salon-detail-bat-card"><h3>BAT par pack</h3>{packs.map((pack, index) => { const validated = pack.scenes.filter((scene) => scene.client_status === 'bat_validated' || scene.status === 'validated').length; const submitted = adminSalonCompletedScenes({ scenes: pack.scenes }).length; return <div key={pack.key}><div className="admin-salon-v2-progress"><div><span>{pack.name}</span><strong>{validated} / {submitted} validés</strong></div><span className="admin-salon-v2-track"><span className={index % 2 ? 'warm' : ''} style={{ width: `${submitted ? Math.round(validated / submitted * 100) : 0}%` }} /></span></div><small>{submitted} soumis · {validated} validés · {pendingBatForScenes(pack.scenes)} en attente</small></div>; })}</div></div>
-      <AdminSalonExhibitorTable salon={salon} scenes={filteredScenes} allScenes={scenes} packs={packs} filter={standFilter} onFilter={onStandFilter} search={standSearch} onSearch={onStandSearch} />
+      {salon.id && onSaveSetback && <AdminSalonSetback key={salon.id} salon={salon} onSave={onSaveSetback} />}
+      <AdminSalonExhibitorTable salon={salon} scenes={filteredScenes} allScenes={listedScenes} packs={adminSalonStandPacks(listedSalon)} testMode={testMode} onTestMode={onTestMode} onBatFeedback={onBatFeedback} filter={standFilter} onFilter={onStandFilter} search={standSearch} onSearch={onStandSearch} />
     </>}
-    {detailTab === 'bat' && <AdminSalonBatTab salon={salon} search={search} />}
-    {detailTab === 'debit' && <AdminSalonDebitTab key={salon.id || salon.name} salon={salon} assets={assets} search={search} />}
+    {detailTab === 'bat' && <><AdminTestClassFilter value={testMode} onChange={onTestMode} /><AdminSalonBatTab salon={listedSalon} search={search} /></>}
+    {detailTab === 'debit' && <AdminSalonDebitTab key={salon.id || salon.name} testMembers={testMembers} salon={production} assets={assets} search={search} />}
     {detailTab === 'assets' && <AdminSalonCatalogTab salon={salon} assets={assets} search={search} onOpenAsset={onOpenAssets} />}
     {detailTab === 'packs' && <AdminSalonPacksTab salon={salon} onOpenPacks={onOpenPacks} onActivatePack={onActivatePack} />}
     {detailTab === 'monday' && <div className="admin-salon-detail-list"><div className="admin-salon-detail-section-heading"><div><h3>Synchronisation Monday</h3><p>Sources reliées à {salon.name} : {(salon.monday_sources || []).length}</p></div><button className="admin-outline-v2" type="button" onClick={onOpenMonday}>Ouvrir Monday.com</button></div>{(salon.monday_sources || []).map((source) => <div key={source.id || source.board_id}><RotateCcw size={15} /><strong>{source.name || source.board_name || source.board_id || 'Source Monday'}</strong></div>)}{!(salon.monday_sources || []).length && <p>Aucune source Monday reliée.</p>}</div>}
@@ -12884,7 +12974,7 @@ function AdminSalonDetail({ salon, assets, search, detailTab, onDetailTab, stand
   </section>;
 }
 
-function AdminSalonDebitTab({ salon, assets, search = '' }) {
+function AdminSalonDebitTab({ salon, assets, testMembers = new Set(), search = '' }) {
   const [scenes, setScenes] = useState(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -12899,7 +12989,7 @@ function AdminSalonDebitTab({ salon, assets, search = '' }) {
     return () => { active = false; };
   }, [attempt]);
 
-  const report = useMemo(() => scenes && salonDebitReport(salon, scenes, assets), [salon, scenes, assets]);
+  const report = useMemo(() => scenes && salonDebitReport(salon, scenes.filter(scene => !isTestScene(scene, testMembers)), assets), [salon, scenes, assets, testMembers]);
   const query = normalizeTextValue(search);
   const visibleDetails = report?.details.filter((line) => !query || normalizeTextValue([
     line.label, line.category, line.reference, line.finish, ...line.sources, ...line.checks,
@@ -13114,19 +13204,22 @@ function adminSalonHallValue(scene = {}) {
   return !normalized || ['a definir', 'non renseigne', '-', '—'].includes(normalized) ? '__undefined__' : normalized;
 }
 
+function compareAdminHalls(a, b) {
+  if (a === '__undefined__' || b === '__undefined__') return Number(a === '__undefined__') - Number(b === '__undefined__');
+  const rank = Number(/^\d/.test(b)) - Number(/^\d/.test(a));
+  return rank || a.localeCompare(b, 'fr', { numeric: true, sensitivity: 'base' });
+}
+
 function adminSalonHallOptions(scenes = []) {
   const values = [...new Set(scenes.map(adminSalonHallValue))];
-  return values.sort((a, b) => {
-    if (a === '__undefined__' || b === '__undefined__') return Number(a === '__undefined__') - Number(b === '__undefined__');
-    return a.localeCompare(b, 'fr', { numeric: true, sensitivity: 'base' });
-  }).map((value) => ({ value, label: value === '__undefined__' ? 'Hall non renseigné' : `Hall ${value.toUpperCase()}` }));
+  return values.sort(compareAdminHalls).map((value) => ({ value, label: value === '__undefined__' ? 'Hall non renseigné' : `Hall ${value.toUpperCase()}` }));
 }
 
 function adminSalonFilterScenesByHall(scenes = [], hall = '') {
   return hall ? scenes.filter((scene) => adminSalonHallValue(scene) === hall) : scenes;
 }
 
-function AdminSalonExhibitorTable({ salon, scenes, allScenes, packs, filter, onFilter, search, onSearch }) {
+function AdminSalonExhibitorTable({ salon, scenes, allScenes, packs, filter, onFilter, search, onSearch, testMode, onTestMode, onBatFeedback }) {
   const [page, setPage] = useState(1);
   const [standSort, setStandSort] = useState('default');
   const [hallFilter, setHallFilter] = useState('');
@@ -13146,7 +13239,7 @@ function AdminSalonExhibitorTable({ salon, scenes, allScenes, packs, filter, onF
     const rows = [['Exposant', 'Email', 'Hall', 'Allée', 'Stand', 'Pack', 'Surface m²', 'Configuration', 'BAT'], ...sortedScenes.map((scene) => [scene.project_name || scene.client_name, scene.client_email, sceneHallLabel(scene, scene.source_payload?.contactDetails || {}), sceneAisleNumber(scene), sceneStandNumber(scene, scene.source_payload?.contactDetails || {}), adminScenePackName(scene, salon), sceneArea(scene), clientStatusLabel(scene.client_status || scene.status), adminSalonBatLabel(scene)])];
     downloadBlob(new Blob([`\uFEFF${rows.map((row) => row.map(csvCell).join(';')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' }), `exposants-${slugForType(salon.name)}.csv`);
   };
-  return <div className="admin-salon-exhibitors"><div className="admin-salon-detail-section-heading"><div><h3>Exposants inscrits <span>{allScenes.length}</span></h3><p>Liste complète des configurations avec leur statut</p></div><div className="admin-salon-exhibitors-tools"><select className="admin-salon-hall-filter" aria-label="Filtrer par numéro de hall" value={effectiveHall} onChange={(event) => setHallFilter(event.target.value)}><option value="">Tous les halls</option>{hallOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><select className="admin-salon-stand-sort" aria-label="Trier par numéro de stand" value={standSort} onChange={(event) => setStandSort(event.target.value)}><option value="default">Ordre actuel</option><option value="stand-asc">Stand : croissant</option><option value="stand-desc">Stand : décroissant</option></select><label><Search size={15} /><input aria-label="Rechercher un exposant" placeholder="Rechercher un exposant..." value={search} onChange={(event) => onSearch(event.target.value)} /></label><button type="button" className="admin-outline-v2" onClick={exportRows}>Exporter</button></div></div><div className="admin-salon-exhibitors-filters">{[['', `Tous · ${allScenes.length}`], ...packs.map((pack) => [pack.key, `${pack.name} · ${pack.scenes.length}`]), ['progress', `En cours · ${allScenes.length - adminSalonCompletedScenes({ scenes: allScenes }).length}`], ['complete', `Terminé · ${adminSalonCompletedScenes({ scenes: allScenes }).length}`]].map(([id, label]) => <button type="button" key={id} aria-pressed={filter === id} onClick={() => onFilter(id)}>{label}</button>)}</div><div className="admin-salon-exhibitors-table-wrap"><table><thead><tr><th>Exposant</th><th>Hall · stand</th><th>Type</th><th>Surface</th><th>Config</th><th>BAT</th><th>Mise à jour</th><th>Synchro Monday</th><th><span className="sr-only">Ouvrir</span></th></tr></thead><tbody>{sortedScenes.slice((currentPage - 1) * 12, currentPage * 12).map((scene) => <tr key={scene.id}><td><span className="admin-salon-exhibitor-avatar">{String(scene.project_name || scene.client_name || '?').trim().slice(0, 2).toUpperCase()}</span><strong>{scene.project_name || scene.client_name || 'Exposant'}</strong></td><td><strong>{sceneHallLabel(scene, scene.source_payload?.contactDetails || {})}</strong><small>Stand {clientSceneEmplacement(scene) || 'à définir'}</small></td><td><span className="admin-salon-v2-pack-pill">{adminScenePackName(scene, salon)}</span></td><td>{sceneArea(scene) || '—'} m²</td><td><span className={`admin-salon-config-pill ${sceneStatusKind(scene)}`}>{clientStatusLabel(scene.client_status || scene.status)}</span></td><td><span className={`admin-salon-config-pill ${adminSalonBatKind(scene)}`}>{adminSalonBatLabel(scene)}</span></td><td>{scene.updated_at ? formatDate(scene.updated_at) : '—'}</td><td><SceneSyncTime scene={scene} /></td><td><a href={sceneShareUrl(scene)} target="_blank" rel="noreferrer" aria-label={`Ouvrir ${scene.project_name || scene.client_name || 'la scène'}`}><ArrowRight size={16} /></a></td></tr>)}</tbody></table>{!sortedScenes.length && <p className="admin-empty-row">Aucun exposant avec ces filtres.</p>}</div>{pageCount > 1 && <nav className="admin-pagination" aria-label="Pagination des exposants"><span>Page {currentPage}/{pageCount}</span><div><button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Précédent</button><button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Suivant</button></div></nav>}</div>;
+  return <div className="admin-salon-exhibitors"><div className="admin-salon-detail-section-heading"><div><h3>Exposants inscrits <span>{allScenes.length}</span></h3><p>Liste complète des configurations avec leur statut</p></div><div className="admin-salon-exhibitors-tools"><AdminTestClassFilter value={testMode} onChange={onTestMode} /><select className="admin-salon-hall-filter" aria-label="Filtrer par numéro de hall" value={effectiveHall} onChange={(event) => setHallFilter(event.target.value)}><option value="">Tous les halls</option>{hallOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><select className="admin-salon-stand-sort" aria-label="Trier par numéro de stand" value={standSort} onChange={(event) => setStandSort(event.target.value)}><option value="default">Ordre actuel</option><option value="stand-asc">Stand : croissant</option><option value="stand-desc">Stand : décroissant</option></select><label><Search size={15} /><input aria-label="Rechercher un exposant" placeholder="Rechercher un exposant..." value={search} onChange={(event) => onSearch(event.target.value)} /></label><button type="button" className="admin-outline-v2" onClick={exportRows}>Exporter</button></div></div><div className="admin-salon-exhibitors-filters">{[['', `Tous · ${allScenes.length}`], ...packs.map((pack) => [pack.key, `${pack.name} · ${pack.scenes.length}`]), ['progress', `En cours · ${allScenes.length - adminSalonCompletedScenes({ scenes: allScenes }).length}`], ['complete', `Terminé · ${adminSalonCompletedScenes({ scenes: allScenes }).length}`]].map(([id, label]) => <button type="button" key={id} aria-pressed={filter === id} onClick={() => onFilter(id)}>{label}</button>)}</div><div className="admin-salon-exhibitors-table-wrap"><table><thead><tr><th>Exposant</th><th>Hall · stand</th><th>Type</th><th>Surface</th><th>Config</th><th>BAT</th><th>Mise à jour</th><th>Synchro Monday</th><th><span className="sr-only">Ouvrir</span></th></tr></thead><tbody>{sortedScenes.slice((currentPage - 1) * 12, currentPage * 12).map((scene) => <tr key={scene.id}><td><span className="admin-salon-exhibitor-avatar">{String(scene.project_name || scene.client_name || '?').trim().slice(0, 2).toUpperCase()}</span><strong>{scene.project_name || scene.client_name || 'Exposant'}</strong></td><td><strong>{sceneHallLabel(scene, scene.source_payload?.contactDetails || {})}</strong><small>Stand {clientSceneEmplacement(scene) || 'à définir'}</small></td><td><span className="admin-salon-v2-pack-pill">{adminScenePackName(scene, salon)}</span></td><td>{sceneArea(scene) || '—'} m²</td><td><span className={`admin-salon-config-pill ${sceneStatusKind(scene)}`}>{clientStatusLabel(scene.client_status || scene.status)}</span></td><td><span className={`admin-salon-config-pill ${adminSalonBatKind(scene)}`}>{adminSalonBatLabel(scene)}</span></td><td>{scene.updated_at ? formatDate(scene.updated_at) : '—'}</td><td><SceneSyncTime scene={scene} /></td><td>{onBatFeedback && <button type="button" className="admin-outline-v2" onClick={() => onBatFeedback(scene)}>Retour BAT</button>}<a href={sceneShareUrl(scene)} target="_blank" rel="noreferrer" aria-label={`Ouvrir ${scene.project_name || scene.client_name || 'la scène'}`}><ArrowRight size={16} /></a></td></tr>)}</tbody></table>{!sortedScenes.length && <p className="admin-empty-row">Aucun exposant avec ces filtres.</p>}</div>{pageCount > 1 && <nav className="admin-pagination" aria-label="Pagination des exposants"><span>Page {currentPage}/{pageCount}</span><div><button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Précédent</button><button type="button" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Suivant</button></div></nav>}</div>;
 }
 
 function adminSalonBatKind(scene) {
@@ -13985,8 +14078,8 @@ function PresetSceneEditor({ salon, offer, preset, assets, initialDraft, onDraft
       .map((asset) => assetToCatalogEntry(asset, assets))
       .filter(Boolean);
     const entries = [...dynamicEntries, ...nativeCatalogEntries()];
-    return sortCatalogEntries(uniqueCatalogEntries(entries));
-  }, [assets, offer?.name, initialDraft?.reserveRules, preset.base_config]);
+    return sortCatalogEntries(uniqueCatalogEntries(entries)).map(entry => withHangingSetback(entry, salon?.hanging_setback_mm));
+  }, [assets, offer?.name, initialDraft?.reserveRules, preset.base_config, salon?.hanging_setback_mm]);
   const initialScene = useMemo(() => initialDraft || presetToEditableScene(preset, availableCatalog), []);
   const initialWidth = initialScene.dimensions.width;
   const initialDepth = initialScene.dimensions.depth;
@@ -14044,7 +14137,7 @@ function PresetSceneEditor({ salon, offer, preset, assets, initialDraft, onDraft
     const automaticSpots = hasAutoSpotsRule(autoSpotsRule)
       ? makeAutomaticSpotItems(autoSpotsRule, availableCatalog, width, depth, layout, [...presetItems, ...automaticReserves])
         .map((item) => applyLedRailOverride(item, ledRailOverrides, width, depth, layout)) : [];
-    const placed = applyElectricalClearance(resolveSurfaceAttachments([...standItems, ...automaticReserves, ...automaticMeterCovers, ...automaticHeads, ...automaticSpots]), width, depth, layout);
+    const placed = resolveSurfaceAttachments(applyElectricalClearance([...standItems, ...automaticReserves, ...automaticMeterCovers, ...automaticHeads, ...automaticSpots], width, depth, layout));
     return resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(placed, width, depth, layout), width, depth, layout);
   }, [presetItems, width, depth, layout, reserveRules, partitionHeadRules, autoSpotsRule, availableCatalog, packReserveBands, offer?.name, reserveItemOverrides, ledRailOverrides, isSignaturePack, presetMeterCoverType]);
   const presetTextureLoad = useSceneTexturePreload(previewItems, [
@@ -14075,8 +14168,8 @@ function PresetSceneEditor({ salon, offer, preset, assets, initialDraft, onDraft
       return;
     }
     if (isAutomaticReserveItem(item)) {
-      const candidate = automaticReserveBackWallCandidate(item, patch, width, depth, layout);
-      if (collidesWithScene(candidate, previewItems, id, width, depth)) return;
+      const candidate = resolveAutomaticReserveBackWallDrag(item, patch, previewItems, width, depth, layout);
+      if (!candidate) return;
       setReserveItemOverrides((current) => ({ ...current, [id]: pickReserveItemOverride(candidate) }));
       return;
     }
@@ -14502,11 +14595,19 @@ function PresetReserveRulesEditor({ rules, bands = reserveRuleBands, entries, sa
       {!entries.length && <div className="preset-reserve-empty">Aucun groupe/objet réserve disponible pour ce salon.</div>}
       {bands.map((band) => {
         const rule = rules?.[band.id] || {};
+        const configuredOptions = normalizeComplementaryOptions(rule.options, { keepEmpty: true });
+        const optionEntries = band.optionsOnly
+          ? entries.filter((entry) => reserveAreaFromText(`${entry.label || ''} ${entry.type}`) === 1)
+          : entries;
+        const inheritedOption = band.optionsOnly && !configuredOptions.length
+          ? reserveRuleWithPackChoices({ ...rule, id: band.id }, rules, optionEntries, salonLabel)?.options?.[0]
+          : null;
+        const inheritedPrice = inheritedOption && reserveOptionPrice(inheritedOption, findCatalogEntry(optionEntries, inheritedOption.type), salonLabel);
         const applies = area >= band.minArea && (band.maxArea == null || (band.maxExclusive ? area < band.maxArea : area <= band.maxArea));
         return (
           <details key={band.id} className="preset-rule-card" open={applies}>
             <summary>{band.label}{applies && <span>Applicable · {formatNumber(area)} m²</span>}</summary>
-            {band.optionsOnly ? <p>Aucune réserve par défaut. Ajoutez une option, par exemple une réserve de 1 m².</p> : <label>
+            {band.optionsOnly ? <p><strong>Réserve incluse :</strong> Cache compteur</p> : <label>
               {allowanceMode ? 'Réserve proposée par défaut' : 'Réserve incluse'}
               <select value={rule.includedType || ''} onChange={(event) => {
                 const entry = entries.find((item) => item.type === event.target.value);
@@ -14518,8 +14619,10 @@ function PresetReserveRulesEditor({ rules, bands = reserveRuleBands, entries, sa
             </label>}
             <div className="preset-rule-options">
               <span>Options complémentaires <em>Supplément HT</em></span>
-              {!normalizeComplementaryOptions(rule.options, { keepEmpty: true }).length && <div className="preset-empty-options">Aucune option complémentaire</div>}
-              {normalizeComplementaryOptions(rule.options, { keepEmpty: true }).map((option, index) => {
+              {!configuredOptions.length && <div className="preset-empty-options">{inheritedOption
+                ? `${inheritedOption.label} · + ${inheritedPrice.toLocaleString('fr-FR')} € HT (tarif catalogue)`
+                : 'Aucune option complémentaire'}</div>}
+              {configuredOptions.map((option, index) => {
                 const entry = findCatalogEntry(entries, option.type);
                 return (
                   <div className="preset-rule-option-row" key={`${band.id}-${index}`}>
@@ -14528,7 +14631,7 @@ function PresetReserveRulesEditor({ rules, bands = reserveRuleBands, entries, sa
                       updateOption(band.id, index, { type: event.target.value, label: nextEntry?.label || '' });
                     }}>
                       <option value="">Objet</option>
-                      {entries.map((entryOption) => <option key={entryOption.type} value={entryOption.type}>{entryOption.label}</option>)}
+                      {optionEntries.map((entryOption) => <option key={entryOption.type} value={entryOption.type}>{entryOption.label}</option>)}
                     </select>
                     <input
                       aria-label="Supplément HT"
@@ -14962,7 +15065,7 @@ function presetMetaLabel(preset, presets = []) {
   return `${area ? `${area} m²` : 'Surface à définir'} · ${presetFaceCount(preset)} face${presetFaceCount(preset) > 1 ? 's' : ''} · ${modules} module${modules > 1 ? 's' : ''}`;
 }
 
-function AdminUsersView({ users: rawUsers = [], usersError = '', auditEvents = [], auditError = '', auditHasMore = false, auditLoading = false, auditFilters = {}, onAuditFiltersChange, onLoadMoreAudit, search = '', canManage = false, currentUserId, onSaveUser, onDeleteUser }) {
+function AdminUsersView({ testMembers = new Set(), onTestMember, users: rawUsers = [], usersError = '', auditEvents = [], auditError = '', auditHasMore = false, auditLoading = false, auditFilters = {}, onAuditFiltersChange, onLoadMoreAudit, search = '', canManage = false, currentUserId, onSaveUser, onDeleteUser }) {
   const users = useMemo(() => rawUsers.map((userRow) => ({ ...userRow, role: adminEditableRole(userRow.role) || userRow.role || 'Exposant' })), [rawUsers]);
   const canManageUsers = canManage && isSuperAdmin(users.find((row) => row.auth_user_id === currentUserId)?.role);
   const [activeTab, setActiveTab] = useState('users');
@@ -15103,7 +15206,11 @@ function AdminUsersView({ users: rawUsers = [], usersError = '', auditEvents = [
             <span title={salonsLabel}>{salonsLabel}</span>
             <span className="admin-users-v2-date">{userRow.auth_user_id ? adminUserDateTime(userRow.last_sign_in_at) : '—'}</span>
             <span>{isStaff ? <button className="admin-users-v2-switch" type="button" role="switch" aria-checked={userRow.is_active !== false} aria-label={`Accès de ${name}`} disabled={!canChangeAccess} onClick={() => toggleAccess(userRow)}><span /></button> : <em className="admin-users-v2-access">{userRow.auth_user_id ? 'Compte créé' : 'Sans compte'}</em>}</span>
-            <span className="admin-users-v2-actions">{isStaff ? <><button className="admin-outline-v2" type="button" disabled={!canManageUsers} onClick={() => openEditor(userRow)}>Modifier</button><button type="button" onClick={() => showHistory({ actorId: userRow.auth_user_id })}>Historique</button></> : <button className="admin-outline-v2" type="button" onClick={() => setSelectedExhibitor(userRow)}>Voir scènes</button>}</span>
+            <span className="admin-users-v2-actions">{isStaff ? <><button className="admin-outline-v2" type="button" disabled={!canManageUsers} onClick={() => openEditor(userRow)}>Modifier</button><button type="button" onClick={() => showHistory({ actorId: userRow.auth_user_id })}>Historique</button></> : <button className="admin-outline-v2" type="button" onClick={() => setSelectedExhibitor(userRow)}>Voir scènes</button>}{onTestMember && userRow.email && <label className="admin-test-member"><input type="checkbox" checked={testMembers.has(userRow.email.trim().toLowerCase())} disabled={saving} onChange={async event => {
+              const enabled = event.target.checked;
+              setSaving(true); setError('');
+              try { await onTestMember(userRow.email, enabled); } catch (problem) { setError(problem.message || 'Impossible de modifier le statut de test.'); } finally { setSaving(false); }
+            }} /> Membre test</label>}</span>
           </div>;
         }) : <div className="admin-empty-row">Aucun utilisateur pour ce filtre.</div>}
       </div></div>
@@ -15271,18 +15378,20 @@ function adminClientSalonChoices(baseChoices = [], currentSalon = '') {
   return [...choices].sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
-function AdminClientsView({ clients, scenes = [], assets = [], assetsLoaded = true, sceneListsLoaded = true, filters, salonChoices = [], packChoices = [], updateFilter, search = '', syncState, onSyncMonday, onDeleteScene, onReopenScene }) {
+function AdminClientsView({ testMembers = new Set(), onBatFeedback, clients, scenes = [], assets = [], assetsLoaded = true, sceneListsLoaded = true, filters, salonChoices = [], packChoices = [], updateFilter, search = '', syncState, onSyncMonday, onDeleteScene, onReopenScene }) {
   const [deleteState, setDeleteState] = useState({ loadingId: '', error: '' });
   const [batDownload, setBatDownload] = useState({ sceneId: '', error: '' });
   const [reopenState, setReopenState] = useState({ sceneId: '', message: '', error: '' });
   const [clientPage, setClientPage] = useState(1);
   const [clientPageSize, setClientPageSize] = useState(12);
   const [activeTab, setActiveTab] = useState('all');
+  const [hallFilter, setHallFilter] = useState('');
+  const [exhibitorSort, setExhibitorSort] = useState('company');
   const [profileClient, setProfileClient] = useState(null);
 
   useEffect(() => {
     setClientPage(1);
-  }, [filters.search, filters.salon, filters.pack, filters.status, search, activeTab, clientPageSize]);
+  }, [filters.search, filters.salon, filters.pack, filters.status, filters.testMode, search, activeTab, clientPageSize, hallFilter, exhibitorSort]);
 
   const sceneLookup = useMemo(() => {
     const map = new Map();
@@ -15292,13 +15401,30 @@ function AdminClientsView({ clients, scenes = [], assets = [], assetsLoaded = tr
     return map;
   }, [scenes]);
   const clientRows = useMemo(() => clients.map((client) => {
-    const clientScenes = clientScenesWithFullData(client, sceneLookup);
-    return { client, clientScenes, company: adminClientCompanyName(client, clientScenes) };
-  }), [clients, sceneLookup]);
+    const allScenes = clientScenesWithFullData(client, sceneLookup);
+    const mode = filters.testMode || 'production';
+    const clientScenes = allScenes.filter(scene => mode === 'all' || isTestScene(scene, testMembers, client.email) === (mode === 'test'));
+    return { client, clientScenes, allScenes, company: adminClientCompanyName(client, clientScenes) };
+  }), [clients, sceneLookup, testMembers, filters.testMode]);
   const { editor, editorError, loadingId: loadingBatId, restoring, openEditor, closeEditor } = useAdminBatEditor({ assets, assetsLoaded, scenes, clientRows, sceneListsLoaded });
-  const searchedRows = clientRows.filter(({ client, clientScenes }) => adminClientMatchesFilters(client, clientScenes, filters, search));
+  const hallOptions = useMemo(() => adminSalonHallOptions(clientRows.flatMap(row => row.clientScenes)), [clientRows]);
+  const effectiveHall = hallOptions.some(option => option.value === hallFilter) ? hallFilter : '';
+  const shownClientRows = clientRows.map(row => {
+    const matches = adminSalonFilterScenesByHall(row.clientScenes, effectiveHall);
+    const clientScenes = exhibitorSort === 'hall'
+      ? [...matches].sort((a, b) => compareAdminHalls(adminSalonHallValue(a), adminSalonHallValue(b)))
+      : matches;
+    return { ...row, clientScenes };
+  });
+  const profileScenes = profileClient ? (shownClientRows.find(({ client }) => (client.id || client.client_key) === (profileClient.id || profileClient.client_key))?.clientScenes || []) : [];
+  const searchedRows = shownClientRows.filter(({ client, clientScenes, allScenes }) => (clientScenes.length > 0
+    || (!effectiveHall && !allScenes.length && filters.testMode !== 'test' && !testMembers.has(String(client.email || '').trim().toLowerCase())))
+    && adminClientMatchesFilters(client, clientScenes, filters, search));
   const tabCounts = Object.fromEntries(['all', 'draft', 'pending', 'signed'].map((tab) => [tab, searchedRows.filter(({ clientScenes }) => tab === 'all' || clientScenes.some((scene) => adminClientSceneState(scene).id === tab)).length]));
-  const visibleRows = searchedRows.filter(({ clientScenes }) => activeTab === 'all' || clientScenes.some((scene) => adminClientSceneState(scene).id === activeTab)).sort(compareAdminClientCompanies);
+  const visibleRows = searchedRows.filter(({ clientScenes }) => activeTab === 'all' || clientScenes.some((scene) => adminClientSceneState(scene).id === activeTab)).sort((a, b) => {
+    const hallOrder = exhibitorSort === 'hall' ? compareAdminHalls(adminSalonHallValue(a.clientScenes[0]), adminSalonHallValue(b.clientScenes[0])) : 0;
+    return hallOrder || compareAdminClientCompanies(a, b);
+  });
   const clientPageCount = Math.max(1, Math.ceil(visibleRows.length / clientPageSize));
   const safeClientPage = Math.min(clientPage, clientPageCount);
   const paginatedClients = visibleRows.slice((safeClientPage - 1) * clientPageSize, safeClientPage * clientPageSize);
@@ -15373,6 +15499,9 @@ function AdminClientsView({ clients, scenes = [], assets = [], assetsLoaded = tr
         <label><span className="sr-only">Salon</span><select value={filters.salon} onChange={(event) => updateFilter('salon', event.target.value)}><option value="">Salon</option>{adminClientSalonChoices(salonChoices, filters.salon).map((salon) => <option key={salon} value={salon}>{salon}</option>)}</select></label>
         <label><span className="sr-only">Pack</span><select value={filters.pack} onChange={(event) => updateFilter('pack', event.target.value)}><option value="">Pack</option>{packChoices.map((pack) => <option key={pack} value={pack}>{pack}</option>)}</select></label>
         <label><span className="sr-only">Statut</span><select value={filters.status} onChange={(event) => updateFilter('status', event.target.value)}><option value="">Statut</option><option value="created">Créé</option><option value="draft">Brouillon</option><option value="configured">Configuré</option><option value="bat_pending">BAT à valider</option><option value="bat_review">BAT envoyé</option><option value="validated">BAT signé</option></select></label>
+        <select aria-label="Filtrer par hall" value={effectiveHall} onChange={(event) => setHallFilter(event.target.value)}><option value="">Tous les halls</option>{hallOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+        <select aria-label="Trier les exposants" value={exhibitorSort} onChange={(event) => setExhibitorSort(event.target.value)}><option value="company">Tri par société</option><option value="hall">Tri par hall</option></select>
+        <AdminTestClassFilter value={filters.testMode} onChange={value => updateFilter("testMode", value)} />
         <button className="admin-exhibitors-sync" type="button" disabled={syncState?.loading} onClick={onSyncMonday}>{syncState?.loading ? 'Synchronisation...' : 'Synchroniser Monday'}</button>
         <button className="admin-outline-v2" type="button" onClick={exportCsv}>Exporter</button>
       </div>
@@ -15383,11 +15512,11 @@ function AdminClientsView({ clients, scenes = [], assets = [], assetsLoaded = tr
       {!profileClient && editorError && <div className="sync-result error" role="alert">{editorError}</div>}
       {restoring && <p className="admin-exhibitors-feedback" role="status">Réouverture du BAT…</p>}
       {reopenState.message && <p className="admin-exhibitors-feedback" role="status">{reopenState.message}</p>}
-      <p className="admin-exhibitors-count"><strong>{visibleRows.length} exposant{visibleRows.length > 1 ? 's' : ''}</strong> · triés par société</p>
+      <p className="admin-exhibitors-count"><strong>{visibleRows.length} exposant{visibleRows.length > 1 ? 's' : ''}</strong> · triés par {exhibitorSort === 'hall' ? 'hall' : 'société'}</p>
       <div className="admin-exhibitors-table-scroll"><section className="admin-exhibitors-table" aria-label="Liste des exposants">
-        <div className="admin-exhibitors-head"><span>Société ↑</span><span>Exposant</span><span>Salon</span><span>Hall</span><span>Pack</span><span>Statut</span><span>Dernière activité</span><span className="sr-only">Actions</span></div>
+        <div className="admin-exhibitors-head"><span>Société{exhibitorSort === 'company' ? ' ↑' : ''}</span><span>Exposant</span><span>Salon</span><span>Hall{exhibitorSort === 'hall' ? ' ↑' : ''}</span><span>Pack</span><span>Statut</span><span>Dernière activité</span><span className="sr-only">Actions</span></div>
         {paginatedClients.length ? paginatedClients.map(({ client, clientScenes: linkedScenes, company }) => {
-          const clientScenes = [...linkedScenes].sort((a, b) =>
+          const clientScenes = exhibitorSort === 'hall' ? linkedScenes : [...linkedScenes].sort((a, b) =>
             (Date.parse(sceneActivity.activities.get(b.id)?.created_at) || 0) - (Date.parse(sceneActivity.activities.get(a.id)?.created_at) || 0));
           const latestActivity = sceneActivity.activities.get(clientScenes[0]?.id);
           const primary = clientScenes[0] || {};
@@ -15398,7 +15527,7 @@ function AdminClientsView({ clients, scenes = [], assets = [], assetsLoaded = tr
             <summary className="admin-exhibitors-row"><span className="admin-exhibitors-company"><strong>{company || '—'}</strong></span><span className="admin-exhibitors-person"><i>{initials}</i><span><strong>{name}</strong><small>{client.email || 'E-mail non renseigné'}</small></span></span><span>{clientSalonSummary(client)}</span><span className="admin-exhibitors-hall" title={clientHallSummary(clientScenes)}>{clientHallSummary(clientScenes)}</span><span><em className="admin-exhibitors-pack">{primary.offer || '—'}</em></span><span><em className={`admin-exhibitors-badge ${status.id}`}>{status.label}</em>{clientScenes.length > 1 && <small className="admin-exhibitors-more">+{clientScenes.length - 1}</small>}</span><span className="admin-exhibitors-activity" title={latestActivity ? `${latestActivity.actor_name} · ${latestActivity.action}` : sceneActivity.error}><strong>{latestActivity ? adminUserDateTime(latestActivity.created_at) : sceneActivity.loading ? 'Chargement…' : sceneActivity.error ? 'Activité indisponible' : 'Non enregistrée'}</strong>{latestActivity && <small>{latestActivity.actor_name}</small>}</span><span className="admin-exhibitors-expand">Scènes {clientScenes.length} <ChevronDown size={14} /></span></summary>
             <div className="admin-exhibitors-scenes"><div className="admin-exhibitors-scenes-head"><p>{clientScenes.length} scène{clientScenes.length > 1 ? 's' : ''} liée{clientScenes.length > 1 ? 's' : ''}</p><button type="button" onClick={() => setProfileClient(client)}>Ouvrir la fiche exposant</button></div>{clientScenes.length ? clientScenes.map((scene) => {
               const sceneStatus = adminClientSceneState(scene);
-              return <div className="admin-exhibitors-scene" data-scene-id={scene.id} key={scene.id || scene.share_token || scene.monday_item_id}><span className="admin-exhibitors-scene-icon"><Box size={16} /></span><span className="admin-exhibitors-scene-title"><strong>{scene.project_name || scene.client_name || 'Scène'}</strong><small>{clientSceneMeta(scene)}</small><small className="admin-exhibitors-scene-location">{clientSceneLocationLabel(scene)}</small><small>{sceneActivity.activities.has(scene.id) ? `Modifiée le ${adminUserDateTime(sceneActivity.activities.get(scene.id).created_at)} · ${sceneActivity.activities.get(scene.id).actor_name}` : sceneActivity.loading ? 'Chargement de l’activité…' : sceneActivity.error ? 'Activité indisponible' : 'Aucune activité enregistrée'} · ID {String(scene.id || '').slice(-8)}</small></span><em className={`admin-exhibitors-badge ${sceneStatus.id}`}>{sceneStatus.label}</em><div className="admin-exhibitors-scene-actions"><AdminSceneHistoryButton scene={scene} renderEvents={(events) => <AdminAuditTable events={events} />} />{onReopenScene && canReopenSceneAsDraft(scene) && <button className="admin-exhibitors-reopen" type="button" disabled={Boolean(reopenState.sceneId) || Boolean(deleteState.loadingId)} onClick={() => runReopen(scene)}><Unlock size={14} />{reopenState.sceneId === scene.id ? 'Déverrouillage...' : 'Repasser en brouillon'}</button>}<a className="admin-outline-v2" href={sceneShareUrl(scene)} target="_blank" rel="noreferrer">Voir la scène</a><button type="button" disabled={Boolean(batDownload.sceneId)} onClick={() => downloadBat(scene)}>{batDownload.sceneId === scene.id ? 'Préparation du BAT…' : 'Télécharger BAT'}</button><button type="button" disabled={Boolean(loadingBatId)} onClick={() => openEditor(scene)}>{loadingBatId === scene.id ? 'Chargement…' : 'Modifier le BAT'}</button><button type="button" onClick={async () => downloadScenePurchaseOrder(await loadSceneForAdminAction(scene), assets)}>Bon de commande</button><button className="admin-exhibitors-delete" type="button" aria-label={`Supprimer la scène ${scene.project_name || ''}`} disabled={deleteState.loadingId === `scene:${scene.id}`} onClick={() => runDelete(`scene:${scene.id}`, () => onDeleteScene?.(scene))}><Trash2 size={16} /></button></div></div>;
+              return <div className="admin-exhibitors-scene" data-scene-id={scene.id} key={scene.id || scene.share_token || scene.monday_item_id}><span className="admin-exhibitors-scene-icon"><Box size={16} /></span><span className="admin-exhibitors-scene-title"><strong>{scene.project_name || scene.client_name || 'Scène'}</strong><small>{clientSceneMeta(scene)}</small><small className="admin-exhibitors-scene-location">{clientSceneLocationLabel(scene)}</small><small>{sceneActivity.activities.has(scene.id) ? `Modifiée le ${adminUserDateTime(sceneActivity.activities.get(scene.id).created_at)} · ${sceneActivity.activities.get(scene.id).actor_name}` : sceneActivity.loading ? 'Chargement de l’activité…' : sceneActivity.error ? 'Activité indisponible' : 'Aucune activité enregistrée'} · ID {String(scene.id || '').slice(-8)}</small></span><em className={`admin-exhibitors-badge ${sceneStatus.id}`}>{sceneStatus.label}</em><div className="admin-exhibitors-scene-actions"><AdminSceneHistoryButton scene={scene} renderEvents={(events) => <AdminAuditTable events={events} />} />{onReopenScene && canReopenSceneAsDraft(scene) && <button className="admin-exhibitors-reopen" type="button" disabled={Boolean(reopenState.sceneId) || Boolean(deleteState.loadingId)} onClick={() => runReopen(scene)}><Unlock size={14} />{reopenState.sceneId === scene.id ? 'Déverrouillage...' : 'Repasser en brouillon'}</button>}<a className="admin-outline-v2" href={sceneShareUrl(scene)} target="_blank" rel="noreferrer">Voir la scène</a><button type="button" disabled={Boolean(batDownload.sceneId)} onClick={() => downloadBat(scene)}>{batDownload.sceneId === scene.id ? 'Préparation du BAT…' : 'Télécharger BAT'}</button><button type="button" disabled={Boolean(loadingBatId)} onClick={() => openEditor(scene)}>{loadingBatId === scene.id ? 'Chargement…' : 'Modifier le BAT'}</button>{onBatFeedback && <button type="button" onClick={() => onBatFeedback(scene)}>Retour BAT</button>}<button type="button" onClick={async () => downloadScenePurchaseOrder(await loadSceneForAdminAction(scene), assets)}>Bon de commande</button><button className="admin-exhibitors-delete" type="button" aria-label={`Supprimer la scène ${scene.project_name || ''}`} disabled={deleteState.loadingId === `scene:${scene.id}`} onClick={() => runDelete(`scene:${scene.id}`, () => onDeleteScene?.(scene))}><Trash2 size={16} /></button></div></div>;
             }) : <div className="admin-empty-row">Aucune scène associée.</div>}</div>
           </details>;
         }) : <div className="admin-empty-row">Aucun exposant trouvé avec les filtres actuels.</div>}
@@ -15406,9 +15535,10 @@ function AdminClientsView({ clients, scenes = [], assets = [], assetsLoaded = tr
       <nav className="admin-exhibitors-pagination" aria-label="Pagination exposants"><span>{visibleRows.length ? `${(safeClientPage - 1) * clientPageSize + 1}–${Math.min(safeClientPage * clientPageSize, visibleRows.length)}` : '0'} sur {visibleRows.length} exposants</span><label><span className="sr-only">Exposants par page</span><select value={clientPageSize} onChange={(event) => setClientPageSize(Number(event.target.value))}><option value={12}>12 par page</option><option value={24}>24 par page</option><option value={48}>48 par page</option></select></label><div><button type="button" aria-label="Page précédente" disabled={safeClientPage === 1} onClick={() => setClientPage((page) => page - 1)}>‹</button>{Array.from({ length: Math.min(5, clientPageCount) }, (_, index) => Math.max(1, Math.min(safeClientPage - 2, clientPageCount - 4)) + index).map((page) => <button type="button" key={page} aria-label={`Page ${page}`} aria-current={safeClientPage === page ? 'page' : undefined} onClick={() => setClientPage(page)}>{page}</button>)}{clientPageCount > 5 && <span>… {clientPageCount}</span>}<button type="button" aria-label="Page suivante" disabled={safeClientPage === clientPageCount} onClick={() => setClientPage((page) => page + 1)}>›</button></div></nav>
       {profileClient && !editor && createPortal(<div className="admin-exhibitors-profile-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProfileClient(null); }}><section className="admin-exhibitors-profile" role="dialog" aria-modal="true" aria-labelledby="admin-exhibitor-profile-title"><header><div><h2 id="admin-exhibitor-profile-title">{profileClient.display_name || profileClient.company_name || 'Exposant'}</h2><p>Fiche exposant</p></div><button type="button" aria-label="Fermer la fiche" autoFocus onClick={() => setProfileClient(null)}><X size={18} /></button></header><dl><div><dt>Société</dt><dd>{adminClientCompanyName(profileClient, clientScenesWithFullData(profileClient, sceneLookup)) || '—'}</dd></div><div><dt>E-mail</dt><dd>{profileClient.email ? <a href={`mailto:${profileClient.email}`}>{profileClient.email}</a> : '—'}</dd></div><div><dt>Téléphone</dt><dd>{profileClient.phone || '—'}</dd></div><div><dt>Salon</dt><dd>{clientSalonSummary(profileClient)}</dd></div><div><dt>Pack</dt><dd>{clientPackSummary(profileClient)}</dd></div></dl><h3>Scènes liées</h3>
       {editorError && <p className="sync-result error" role="alert">{editorError}</p>}
-      {clientScenesWithFullData(profileClient, sceneLookup).map((scene) => <div className="admin-exhibitors-profile-scene" key={scene.id || scene.share_token}>
+      {profileScenes.map((scene) => <div className="admin-exhibitors-profile-scene" key={scene.id || scene.share_token}>
         <a href={sceneShareUrl(scene)} target="_blank" rel="noreferrer"><span>{scene.project_name || scene.client_name || 'Scène'}<small>{clientSceneLocationLabel(scene)}</small></span><ArrowRight size={15} /></a>
         <button className="admin-outline-v2" type="button" disabled={Boolean(loadingBatId)} onClick={() => openEditor(scene)}>{loadingBatId === scene.id ? 'Chargement…' : 'Modifier le BAT'}</button>
+        {onBatFeedback && <button className="admin-outline-v2" type="button" onClick={() => onBatFeedback(scene)}>Retour BAT</button>}
       </div>)}</section></div>, document.body)}
       {editor && <TechnicalPlanEditor {...editor} onClose={closeEditor} />}
     </section>
@@ -15939,6 +16069,10 @@ function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose,
   const draftCollisionDisabled = draft.dimensions?.collisionEnabled === false;
   const draftIsTelevision = Boolean(draft.dimensions?.isTelevision);
   const draftIsLedSpotOption = Boolean(draft.dimensions?.isLedSpotOption);
+  const hallRestriction = draft.dimensions?.hallRestriction || {};
+  const updateHallRestriction = patch => setDraft(current => ({ ...current, dimensions: { ...current.dimensions,
+    hallRestriction: { ...current.dimensions?.hallRestriction, ...patch },
+  } }));
   const draftCeilingMounted = Boolean(draft.dimensions?.ceilingMounted);
   const draftWallTopSnap = Boolean(draft.dimensions?.wallTopSnap);
   const draftMovementLocked = Boolean(draft.dimensions?.movementLocked);
@@ -16431,6 +16565,16 @@ function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose,
 
         <div className="asset-drawer-content" ref={contentRef}>
         <div className="asset-drawer-general" style={{ display: isSimpleAsset && activeTab !== 'general' ? 'none' : undefined }}>
+            {!isColorGroup && <fieldset className="asset-hall-restriction">
+              <legend>Disponibilité par hall</legend>
+              <label>Si le hall correspond<select value={hallRestriction.mode || ''} onChange={event => updateHallRestriction({ mode: event.target.value })}>
+                <option value="">Aucune condition</option><option value="hide">Masquer l’objet</option><option value="block">Afficher un message et bloquer l’ajout</option>
+              </select></label>
+              {hallRestriction.mode && <label>Salons (facultatif)<input value={hallRestriction.salons || ''} placeholder="Ex. SIAE, SITL 2027" onChange={event => updateHallRestriction({ salons: event.target.value })} /></label>}
+              {hallRestriction.mode && <label>Halls concernés<input value={hallRestriction.halls || ''} placeholder="Ex. 1, 7.2" onChange={event => updateHallRestriction({ halls: event.target.value })} /></label>}
+              {hallRestriction.mode === 'block' && <label>Message d’erreur<input value={hallRestriction.message || ''} placeholder="Impossible d’élinguer une enseigne haute à votre emplacement." onChange={event => updateHallRestriction({ message: event.target.value })} /></label>}
+            </fieldset>}
+
 
         <AssetPreview asset={draft} />
 
@@ -18268,7 +18412,7 @@ function sceneAdminCatalog(assets = [], scene = {}) {
     .map((asset) => assetToCatalogEntry(asset, assets))
     .filter(Boolean);
   const entries = [...dynamicEntries, ...nativeCatalogEntries()];
-  return sortCatalogEntries(uniqueCatalogEntries(entries));
+  return sortCatalogEntries(uniqueCatalogEntries(entries)).map(entry => withHangingSetback(entry, scene.hanging_setback_mm));
 }
 
 function sceneAdminItems(scene = {}, catalogEntries = []) {
@@ -18333,7 +18477,7 @@ function sceneAllAdminItems(scene = {}, catalogEntries = []) {
   const draftArch = isSignatureScene(scene) && initialSignatureArchPlacement(scene, generatedItems,
     signatureArchCatalogEntries(catalogEntries), width, depth, layout, []);
   const plannedItems = draftArch ? [...generatedItems, draftArch] : generatedItems;
-  return resolveTechnicalWallSurfaces(resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(resolveSignatureLedArchPlacements(applyElectricalClearance(plannedItems, width, depth, layout), width, depth), width, depth, layout), width, depth, layout, {
+  return resolveTechnicalWallSurfaces(resolveSpotWallAttachments(resolveHorizontalLedWallPlacements(resolveSignatureLedArchPlacements(resolveSurfaceAttachments(applyElectricalClearance(plannedItems, width, depth, layout)), width, depth), width, depth, layout), width, depth, layout, {
     isIgnored: (item) => isHiddenPrestigeBaseItem(item, { isPrestigeStand: prestigeStand }),
   }));
 }
@@ -20141,6 +20285,19 @@ function reserveRearPlacement(entry = {}) {
 }
 
 function reserveRuleWithPackChoices(rule, rules = {}, catalogEntries = [], packLabel = '') {
+  const signature = isSignaturePackLabel(packLabel);
+  const equipped = isSiaePackLabel(packLabel);
+  if ((signature && rule?.id === 'signature-none') || (equipped && rule?.id === 'small')) {
+    const nextBand = rules[signature ? 'signature-1m2' : 'medium'];
+    const entries = catalogEntries.filter((entry) => entry?.isGroup && isReserveCatalogEntry(entry)
+      && reserveAreaFromText(`${entry.label || ''} ${entry.type}`) === 1);
+    const explicit = normalizeComplementaryOptions(rule.options).filter((option) => findCatalogEntry(entries, option.type));
+    const mappedType = nextBand?.includedType || nextBand?.included_type;
+    const fallback = findCatalogEntry(entries, mappedType)
+      || entries.find((entry) => (entry.dimensions?.packs || []).some((pack) => signature ? isSignaturePackLabel(pack) : isSiaePackLabel(pack)));
+    const options = explicit.length ? explicit : fallback ? [{ type: fallback.type, label: fallback.label }] : [];
+    return { ...rule, includedType: '', includedLabel: 'Cache compteur', meterCoverIncluded: true, options };
+  }
   if (isSiaePackLabel(packLabel) && rule) {
     const band = siaeReserveRuleBands.find((candidate) => candidate.id === rule.id);
     if (band) {
@@ -20218,7 +20375,7 @@ function isSharedMeterCoverAsset(asset, packLabel) {
 }
 
 function smallStandMeterCoverEligible(packLabel, area) {
-  return isSignaturePackLabel(packLabel) ? area >= 9 && area < 15 : isSiaePackLabel(packLabel) && area > 0 && area < 12;
+  return area > 0 && (isSignaturePackLabel(packLabel) ? area < 15 : isSiaePackLabel(packLabel) && area < 12);
 }
 
 function withoutRedundantMeterCovers(items, automaticReserves, packLabel, area) {
@@ -20827,6 +20984,7 @@ function hydrateSceneItemFromCatalog(item, catalogEntries = []) {
     dimensions: entryDimensions.dimensions || itemDimensions.dimensions,
     modelSize: entryDimensions.modelSize || itemDimensions.modelSize,
     sizeSource: entryDimensions.sizeSource || itemDimensions.sizeSource,
+    ...(isHighSignageVisualItem(entry) ? { hangingSetbackMm: entryDimensions.hangingSetbackMm ?? 500 } : {}),
   };
   if (isTelevisionItem({ ...item, dimensions }) || isTelevisionItem(entry)) {
     dimensions.isTelevision = true;
@@ -21471,7 +21629,7 @@ function itemSystemTransformLocked(item = {}) {
 }
 
 function isTransformPatch(patch = {}) {
-  return ['x', 'y', 'z', 'wall', 'wallSide', 'wallSurface', 'rotation', 'placementRule', 'lockedPlacement'].some((key) => hasOwn(patch, key));
+  return ['x', 'y', 'z', 'wall', 'wallSide', 'wallSurface', 'rotation', 'placementRule', 'lockedPlacement', 'archDragPoint'].some((key) => hasOwn(patch, key));
 }
 
 function canDragSceneItem(item = {}, canEditLockedItems = false) {
@@ -21512,6 +21670,16 @@ function automaticReserveBackWallCandidate(item = {}, patch = {}, width = 0, dep
     lockedPlacement: true,
     autoReserve: true,
   };
+}
+
+function resolveAutomaticReserveBackWallDrag(item, patch, items, width, depth, layout) {
+  if (!canApplyAutomaticReservePatch(item, patch) || itemUserLocked(item) || !Number.isFinite(patch.x)) return null;
+  // Automatically parked contents are recomputed from the reserve's new position.
+  const blockers = items.filter((other) => other.id !== item.id && other.options?.reserveContentId !== item.id
+    && !other.surfaceHostId?.startsWith(`reserve-shelf:${item.id}:`));
+  const candidate = automaticReserveBackWallCandidate(item, patch, width, depth, layout);
+  if (isSameSceneTransform(item, candidate) || collidesWithScene(candidate, blockers, item.id, width, depth)) return null;
+  return candidate;
 }
 
 function canRotateSceneItem(item = {}, canEditLockedItems = false) {
@@ -22820,11 +22988,11 @@ function insetRect(rect, inset = 0) {
   };
 }
 
-function ceilingPlacementRegions(width, depth, layout, itemBounds, highSign = false) {
+function ceilingPlacementRegions(width, depth, layout, itemBounds, highSign = false, setback = ceilingObjectEdgeInset) {
   if (highSign) {
     // Measure the setback from the stand perimeter, independent of walls and floor extensions.
     const perimeter = { minX: -width / 2, maxX: width / 2, minZ: -depth / 2, maxZ: depth / 2 };
-    const region = itemAllowedRegion(insetRect(perimeter, ceilingObjectEdgeInset), itemBounds);
+    const region = itemAllowedRegion(insetRect(perimeter, setback), itemBounds);
     return region ? [region] : [];
   }
   const base = standFloorBounds(width, depth, layout);
@@ -23453,7 +23621,7 @@ function constrainItem(item, width, depth, layout, carpetFootprintEnabled = true
   const reserveBounds = isLockedPlacementRule(positionedItem.placementRule) && reserveStructureBounds(positionedItem);
   const bounds = reserveBounds || itemPlacementBounds(positionedItem);
   if (isCeilingMountedItem(positionedItem)) {
-    const placement = closestPlacementInRegions(positionedItem, ceilingPlacementRegions(width, depth, layout, bounds, isHighSignageVisualItem(positionedItem)));
+    const placement = closestPlacementInRegions(positionedItem, ceilingPlacementRegions(width, depth, layout, bounds, isHighSignageVisualItem(positionedItem), positionedItem.dimensions?.hangingSetbackMm == null ? undefined : hangingSetbackMeters(positionedItem.dimensions.hangingSetbackMm)));
     return {
       ...positionedItem,
       x: placement.x,
@@ -23473,7 +23641,22 @@ function constrainItem(item, width, depth, layout, carpetFootprintEnabled = true
   };
 }
 
-function updateSceneItemWithCollision(items, id, patch, width, depth, layout, carpetFootprintEnabled = true) {
+function closestUnblockedDrag(from, to, blocked) {
+  if (!blocked(to)) return to;
+  if (blocked(from)) return from;
+  let min = 0;
+  let max = 1;
+  let best = from;
+  for (let iteration = 0; iteration < 16; iteration += 1) {
+    const t = (min + max) / 2;
+    const candidate = { ...to, x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t };
+    if (blocked(candidate)) max = t;
+    else { min = t; best = candidate; }
+  }
+  return best;
+}
+
+function updateSceneItemWithCollision(items, id, patch, width, depth, layout, carpetFootprintEnabled = true, dragging = false) {
   const resolvedItems = resolveSurfaceAttachments(items);
   const currentItem = resolvedItems.find((item) => item.id === id);
   if (!currentItem) return items;
@@ -23483,19 +23666,27 @@ function updateSceneItemWithCollision(items, id, patch, width, depth, layout, ca
   const positionKeys = ['x', 'z', 'wall', 'wallSide', 'wallSurface', 'rotation'];
   const isPositionPatch = positionKeys.some((key) => hasOwn(patch, key));
   if (isPositionPatch && isCeilingMountedItem(constrained) && isHighSignageVisualItem(constrained)
-    && !ceilingPlacementRegions(width, depth, layout, itemPlacementBounds(constrained), true).length) return items;
-  const candidate = isPositionPatch && isCountertopAccessory(constrained)
+    && !ceilingPlacementRegions(width, depth, layout, itemPlacementBounds(constrained), true, constrained.dimensions?.hangingSetbackMm == null ? undefined : hangingSetbackMeters(constrained.dimensions.hangingSetbackMm)).length) return items;
+  let candidate = isPositionPatch && isCountertopAccessory(constrained)
     ? placeCountertopAccessory(constrained, resolvedItems)
     : constrained;
-  if (isPositionPatch && collidesWithScene(candidate, resolvedItems, id, width, depth)) return items;
+  if (isPositionPatch && candidate.surfaceHostId?.startsWith('reserve-shelf:')
+    && collidesWithScene(candidate, resolvedItems, id, width, depth)) {
+    candidate = detachCountertopAccessory(constrained);
+  }
+  if (isPositionPatch && collidesWithScene(candidate, resolvedItems, id, width, depth)) {
+    if (!dragging || isWallItem(candidate) || isCeilingMountedItem(candidate)
+      || isCountertopAccessory(candidate) || isReserveSceneItem(candidate)) return items;
+    candidate = closestUnblockedDrag(currentItem, candidate, (next) => collidesWithScene(next, resolvedItems, id, width, depth));
+  }
   if (isPositionPatch && isSameSceneTransform(currentItem, candidate)) return items;
   return resolveSurfaceAttachments(resolvedItems.map((item) => (item.id === id ? candidate : item)));
 }
 
-function updateManualSceneItemWithCollision(items, id, patch, contextItems, width, depth, layout, carpetFootprintEnabled = true) {
+function updateManualSceneItemWithCollision(items, id, patch, contextItems, width, depth, layout, carpetFootprintEnabled = true, dragging = false) {
   const manualIds = new Set(items.map((item) => item.id));
   const blockers = (contextItems || []).filter((item) => !manualIds.has(item.id) && !isAutomaticLedRailItem(item));
-  const updated = updateSceneItemWithCollision([...items, ...blockers], id, patch, width, depth, layout, carpetFootprintEnabled);
+  const updated = updateSceneItemWithCollision([...items, ...blockers], id, patch, width, depth, layout, carpetFootprintEnabled, dragging);
   const byId = new Map(updated.map((item) => [item.id, item]));
   return items.map((item) => byId.get(item.id) || item);
 }
@@ -23536,7 +23727,7 @@ function canSupportCountertopAccessory(item = {}) {
 
 function accessoryFitsSurface(accessory, support, inset = 0.02) {
   const accessoryBounds = itemPlacementBounds(accessory);
-  const supportBounds = itemGroupBounds(support);
+  const supportBounds = support.shelfSurface || itemGroupBounds(support);
   const corners = [
     [accessoryBounds.minX, accessoryBounds.minZ],
     [accessoryBounds.minX, accessoryBounds.maxZ],
@@ -23558,48 +23749,108 @@ function detachCountertopAccessory(item) {
   return { ...item, surfaceHostId: null, surfaceOffsetX: null, surfaceOffsetZ: null, y: 0 };
 }
 
-function placeCountertopAccessory(item, items = []) {
-  const support = items
-    .filter((candidate) => candidate.id !== item.id && canSupportCountertopAccessory(candidate) && accessoryFitsSurface(item, candidate))
-    .sort((left, right) => itemGroupBounds(right).height - itemGroupBounds(left).height)[0];
-  if (!support) return detachCountertopAccessory(item);
-  const offset = rotatePoint(Number(item.x || 0) - Number(support.x || 0), Number(item.z || 0) - Number(support.z || 0), -Number(support.rotation || 0));
+function reserveShelfGeometry(child, reserve) {
+  const offset = rotatePoint(Number(child.x || 0), Number(child.z || 0), -Number(reserve.rotation || 0));
   return {
-    ...item,
-    surfaceHostId: support.id,
-    surfaceOffsetX: offset.x,
-    surfaceOffsetZ: offset.z,
-    y: floorItemBaseY(support) + Number(itemGroupBounds(support).height || 0),
+    x: Number(reserve.x || 0) + offset.x,
+    z: Number(reserve.z || 0) + offset.z,
+    y: groupChildRenderY(child),
+    rotation: -Number(reserve.rotation || 0) - Number(child.rotation || 0),
   };
 }
 
-function resolveSurfaceAttachments(items = []) {
+function isOpenReserveShelf(child) {
+  return /\bbloc 3 etageres\b/.test(normalizedItemText(child).replace(/[-_]+/g, ' '));
+}
+
+function reserveShelfSupports(items) {
+  return items.filter(item => item.isGroup && isReserveSceneItem(item)).flatMap(reserve =>
+    (reserve.children || []).flatMap((child, index) => {
+      if (!isOpenReserveShelf(child)) return [];
+      const pose = reserveShelfGeometry(child, reserve);
+      // First usable shelf of the Bloc 3 Etageres GLBs, with or without the power strip.
+      return [{
+        ...pose, id: `reserve-shelf:${reserve.id}:${reserve.type}:${child.id || index}`,
+        shelfSurface: { minX: -.43, maxX: .43, minZ: -.1625, maxZ: .1625 },
+        reserveShelfTop: pose.y + .9415,
+      }];
+    }));
+}
+
+function fitsCountertopSupport(item, support) {
+  return support.reserveShelfTop == null ? accessoryFitsSurface(item, support)
+    : itemGroupBounds(item).height <= .409 && accessoryFitsSurface(item, support, .002);
+}
+
+function countertopSupportTop(support) {
+  return support.reserveShelfTop ?? (floorItemBaseY(support) + Number(itemGroupBounds(support).height || 0));
+}
+
+function snapCoffeeToReserveShelf(item, support) {
+  const local = rotatePoint(Number(item.x || 0) - support.x, Number(item.z || 0) - support.z, -support.rotation);
+  if (Math.abs(local.z) > .06) return null;
+  // The coffee machine is almost as deep as the shelf: centre it front-to-back.
+  const offset = rotatePoint(local.x, 0, support.rotation);
+  return { ...item, x: support.x + offset.x, z: support.z + offset.z };
+}
+
+function placeCountertopAccessory(item, items = []) {
+  const supports = [...items.filter((candidate) => candidate.id !== item.id && canSupportCountertopAccessory(candidate)),
+    ...reserveShelfSupports(items)];
+  const choice = supports.flatMap(support => {
+    const placed = support.reserveShelfTop == null ? item : snapCoffeeToReserveShelf(item, support);
+    return placed && fitsCountertopSupport(placed, support) ? [{ support, placed }] : [];
+  }).sort((left, right) => countertopSupportTop(right.support) - countertopSupportTop(left.support))[0];
+  if (!choice) return detachCountertopAccessory(item);
+  const { support, placed } = choice;
+  const offset = rotatePoint(Number(placed.x || 0) - Number(support.x || 0), Number(placed.z || 0) - Number(support.z || 0), -Number(support.rotation || 0));
+  return {
+    ...placed,
+    surfaceHostId: support.id,
+    surfaceOffsetX: offset.x,
+    surfaceOffsetZ: offset.z,
+    y: countertopSupportTop(support),
+  };
+}
+
+function resolveSurfaceAttachments(items = [], preserveMissingReserveShelf = false) {
   const byId = new Map(items.map((item) => [item.id, item]));
+  if (items.some(item => item.surfaceHostId?.startsWith('reserve-shelf:'))) {
+    reserveShelfSupports(items).forEach(support => byId.set(support.id, support));
+  }
   return items.map((item) => {
     if (!isCountertopAccessory(item) || !item.surfaceHostId) return item;
     const support = byId.get(item.surfaceHostId);
-    if (!canSupportCountertopAccessory(support)) return detachCountertopAccessory(item);
+    if (!support && preserveMissingReserveShelf && item.surfaceHostId.startsWith('reserve-shelf:')) return item;
+    if (!support || (support.reserveShelfTop == null && !canSupportCountertopAccessory(support))) return detachCountertopAccessory(item);
     const offset = rotatePoint(Number(item.surfaceOffsetX || 0), Number(item.surfaceOffsetZ || 0), Number(support.rotation || 0));
     const attached = {
       ...item,
       x: Number(support.x || 0) + offset.x,
       z: Number(support.z || 0) + offset.z,
-      y: floorItemBaseY(support) + Number(itemGroupBounds(support).height || 0),
+      y: countertopSupportTop(support),
     };
-    return accessoryFitsSurface(attached, support) ? attached : detachCountertopAccessory(attached);
+    return fitsCountertopSupport(attached, support) ? attached : detachCountertopAccessory(attached);
   });
 }
 
 function fitGeneratedPresetFurniture(items, structure, scene, width, depth, layout) {
   if (scene.client_status === 'configured' || scene.source_payload?.exhibitor_view_only) return items;
+  const counters = items.filter((item) => isIncludedSceneItem(item) && isWoodReceptionDeskItem(item)
+    && !isHiddenIncludedCounterItem(item) && !item.options?.presetPlacementUnavailable);
+  const overlappingSeats = new Set(items.filter((item) =>
+    (item.basePresetId || isIncludedSceneItem(item)) && /\b(?:tabouret|chaise)\b/.test(normalizedItemText(item).replace(/[-_]/g, ' '))
+    && !isWallItem(item) && counters.some((counter) => boxesOverlap(itemHardCollisionBox(item, 0), itemHardCollisionBox(counter, 0)))
+  ).map((item) => item.id));
   const needsPlacement = (item) => {
     const reference = item.presetReferenceSize || scene.stand_presets;
-    return item.basePresetId && !item.options?.presetPositionResolved
-      && (Number(reference?.width ?? reference?.width_m) > width + .001 || Number(reference?.depth ?? reference?.depth_m) > depth + .001)
-      && !itemPlacementLocked(item) && !itemUserLocked(item)
+    const downsized = item.basePresetId && !item.options?.presetPositionResolved
+      && (Number(reference?.width ?? reference?.width_m) > width + .001 || Number(reference?.depth ?? reference?.depth_m) > depth + .001);
+    return (downsized || (overlappingSeats.has(item.id) && !item.options?.presetPlacementUnavailable))
+      && !itemPlacementLocked(item) && !itemUserLocked(item) && !itemSystemTransformLocked(item)
       && !isWallItem(item) && !isCeilingMountedItem(item) && !isReserveSceneItem(item)
       && !isSignatureArchItem(item) && !isPartitionHeadItem(item) && !item.surfaceHostId
-      && itemCollisionEnabled(item);
+      && (itemCollisionEnabled(item) || overlappingSeats.has(item.id));
   };
   const movable = items.filter(needsPlacement);
   if (!movable.length) return items;
@@ -23611,12 +23862,15 @@ function fitGeneratedPresetFurniture(items, structure, scene, width, depth, layo
   for (const item of movable.sort((a, b) => floorArea(b) - floorArea(a))) {
     const bounds = itemPlacementBounds(item);
     const fits = placementRegions(width, depth, layout, bounds, false, electricalWallClearance(item)).length > 0;
-    const next = fits ? placeItemInFreeSpot(item, placed, width, depth, layout, false, .1) : null;
+    const enforceCollision = (entry) => ({ ...entry, collisionEnabled: true, dimensions: { ...entry.dimensions, collisionEnabled: true } });
+    const fixSeat = overlappingSeats.has(item.id);
+    const blockers = fixSeat ? placed.map((entry) => counters.some((counter) => counter.id === entry.id) ? enforceCollision(entry) : entry) : placed;
+    const next = fits ? placeItemInFreeSpot(fixSeat ? enforceCollision(item) : item, blockers, width, depth, layout, false, .1) : null;
     if (next) {
-      const updated = { ...next, options: { ...next.options, presetPositionResolved: true, presetPlacementUnavailable: undefined } };
+      const updated = { ...next, collisionEnabled: item.collisionEnabled, dimensions: item.dimensions, options: { ...next.options, presetPositionResolved: true, presetPlacementUnavailable: undefined } };
       placed.push(updated);
       resolved.set(item.id, updated);
-    } else if (!item.options?.presetPlacementUnavailable) {
+    } else if (!overlappingSeats.has(item.id) && !item.options?.presetPlacementUnavailable) {
       resolved.set(item.id, { ...item, options: { ...item.options, presetPlacementUnavailable: true } });
     }
   }
@@ -23625,6 +23879,55 @@ function fitGeneratedPresetFurniture(items, structure, scene, width, depth, layo
 
 function isReserveBinItem(item) {
   return /\b(?:corbeille|poubelle)\b/.test(normalizedItemText(item).replace(/[-_]/g, ' '));
+}
+
+function isReserveInteriorItem(item) {
+  return isReserveBinItem(item) || isCountertopAccessory(item) ||
+    /\b(?:frigo|refrigerateur|fontaine a eau)\b/.test(normalizedItemText(item).replace(/[-_]+/g, ' '));
+}
+
+function reserveShelfIntersects(itemBox, bottom, top, child, reserve) {
+  const pose = reserveShelfGeometry(child, reserve);
+  const corners = [[itemBox.minX, itemBox.minZ], [itemBox.minX, itemBox.maxZ],
+    [itemBox.maxX, itemBox.minZ], [itemBox.maxX, itemBox.maxZ]]
+    .map(([x, z]) => rotatePoint(x - pose.x, z - pose.z, -pose.rotation));
+  const box = {
+    minX: Math.min(...corners.map(p => p.x)), maxX: Math.max(...corners.map(p => p.x)),
+    minZ: Math.min(...corners.map(p => p.z)), maxZ: Math.max(...corners.map(p => p.z)),
+  };
+  const intersects = (minX, maxX, minY, maxY) => bottom < pose.y + maxY - .001
+    && top > pose.y + minY + .001 && boxesOverlap(box, { minX, maxX, minZ: -.1625, maxZ: .1625 });
+  // The shelves are open below 922.5 mm; only the outer uprights occupy that space.
+  return intersects(-.475, -.43, 0, 1.8) || intersects(.43, .475, 0, 1.8)
+    || [[.9225, .9415], [1.35175, 1.37075], [1.781, 1.8]].some(([min, max]) => intersects(-.43, .43, min, max));
+}
+
+function reserveInteriorItemFits(item, reserve, width, depth) {
+  if (!reserve?.isGroup || !isReserveSceneItem(reserve) || !isReserveInteriorItem(item)) return false;
+  const walls = (reserve.children || []).filter((child) => isReserveDoorChild(child) || /cloison|partition/.test(normalizedItemText(child)));
+  if (walls.length < 2) return false;
+  const room = reserveWallCoverBounds({ ...reserve, children: walls });
+  const box = itemHardCollisionBox(item, 0);
+  if (!box || box.minX < Math.max(room.minX, -width / 2) - .001
+    || box.maxX > Math.min(room.maxX, width / 2) + .001
+    || box.minZ < Math.max(room.minZ, -depth / 2 + wallThickness) - .001
+    || box.maxZ > Math.min(room.maxZ, depth / 2) + .001) return false;
+  const bottom = floorItemBaseY(item);
+  const top = bottom + itemGroupBounds(item).height;
+  if (top > fixedWallHeight + .001) return false;
+  return !reserve.children.some((child) => {
+    if (isOpenReserveShelf(child)) return reserveShelfIntersects(box, bottom, top, child, reserve);
+    const childBottom = groupChildRenderY(child);
+    const childTop = childBottom + itemGroupBounds(child).height;
+    return bottom < childTop - .001 && top > childBottom + .001
+      && boxesOverlap(box, reserveWallCoverBounds({ ...reserve, children: [child] }));
+  });
+}
+
+function hasReserveShelfHeightSeparation(a, b) {
+  if (!(a.surfaceHostId?.startsWith('reserve-shelf:') || b.surfaceHostId?.startsWith('reserve-shelf:'))) return false;
+  const yA = floorItemBaseY(a), yB = floorItemBaseY(b);
+  return yA + itemGroupBounds(a).height <= yB + .001 || yB + itemGroupBounds(b).height <= yA + .001;
 }
 
 function placeIncludedBinInReserve(items, automaticReserves, width, depth, presetPreview = false) {
@@ -23650,8 +23953,9 @@ function placeIncludedBinInReserve(items, automaticReserves, width, depth, prese
   const columns = interiorPositions(minX, maxX);
   for (const z of interiorPositions(minZ, maxZ)) {
     for (const x of columns) {
-      const placed = { ...bin, x, z, movementLocked: true, options: { ...bin.options, reserveContent: true } };
-      if (!occupied.some((box) => boxesOverlap(itemHardCollisionBox(placed, 0), box))) {
+      const placed = { ...bin, x, z, movementLocked: true, options: { ...bin.options, reserveContent: true, reserveContentId: reserve.id } };
+      // A shared edge should stay valid when both objects translate along the wall.
+      if (!occupied.some((box) => boxesOverlap(itemHardCollisionBox(placed, -1e-8), box))) {
         return items.map((item) => item === bin ? placed : item);
       }
     }
@@ -23664,13 +23968,13 @@ function placeItemInFreeSpot(item, items, width, depth, layout, carpetFootprintE
   const firstCandidate = constrainItem(item, width, depth, layout, carpetFootprintEnabled);
   if (isWallItem(firstCandidate)) return placeWallItemInFreeSpot(firstCandidate, items, width, depth, layout);
   if (isCeilingMountedItem(firstCandidate) && isHighSignageVisualItem(firstCandidate)
-    && !ceilingPlacementRegions(width, depth, layout, itemPlacementBounds(firstCandidate), true).length) return null;
+    && !ceilingPlacementRegions(width, depth, layout, itemPlacementBounds(firstCandidate), true, firstCandidate.dimensions?.hangingSetbackMm == null ? undefined : hangingSetbackMeters(firstCandidate.dimensions.hangingSetbackMm)).length) return null;
   if (itemPlacementLocked(firstCandidate)) return collidesWithScene(firstCandidate, items, firstCandidate.id, width, depth) ? null : firstCandidate;
   if (!collidesWithScene(firstCandidate, items, firstCandidate.id, width, depth)) return firstCandidate;
 
   const bounds = itemPlacementBounds(firstCandidate);
   const regions = isCeilingMountedItem(firstCandidate)
-    ? ceilingPlacementRegions(width, depth, layout, bounds, isHighSignageVisualItem(firstCandidate))
+    ? ceilingPlacementRegions(width, depth, layout, bounds, isHighSignageVisualItem(firstCandidate), firstCandidate.dimensions?.hangingSetbackMm == null ? undefined : hangingSetbackMeters(firstCandidate.dimensions.hangingSetbackMm))
     : placementRegions(width, depth, layout, bounds, carpetFootprintEnabled, electricalWallClearance(firstCandidate));
   const candidates = [];
 
@@ -23740,7 +24044,7 @@ function collidesWithScene(candidate, items, ignoreId = null, width = 0, depth =
       || box.minZ < -depth / 2 - .001 || box.maxZ > depth / 2 + .001) return true;
   }
   if (collidesWithPartitionHeads(candidate, items, ignoreId, width, depth)) return true;
-  if (!isWallItem(candidate) && !isCeilingMountedItem(candidate) && collidesWithReserveProtectedArea(candidate, items, ignoreId)) return true;
+  if (!isWallItem(candidate) && !isCeilingMountedItem(candidate) && collidesWithReserveProtectedArea(candidate, items, ignoreId, width, depth)) return true;
   if (!itemCollisionEnabled(candidate)) return false;
   if (isWallItem(candidate)) return collidesWithWallItems(candidate, items, ignoreId, width, depth);
   const candidateBox = itemCollisionBox(candidate);
@@ -23748,6 +24052,9 @@ function collidesWithScene(candidate, items, ignoreId = null, width = 0, depth =
 
   return (items || []).some((item) => {
     if (!item || item.id === ignoreId || isWallItem(item) || !itemCollisionEnabled(item)) return false;
+    if (width > 0 && depth > 0 && (reserveInteriorItemFits(candidate, item, width, depth)
+      || reserveInteriorItemFits(item, candidate, width, depth))) return false;
+    if (hasReserveShelfHeightSeparation(candidate, item)) return false;
     if (candidate.surfaceHostId === item.id && isCountertopAccessory(candidate)) return false;
     if (item.surfaceHostId === candidate.id && isCountertopAccessory(item)) return false;
     if (isCeilingMountedItem(candidate) !== isCeilingMountedItem(item)) return false;
@@ -23850,12 +24157,13 @@ function shouldIgnoreWallCollision(a = {}, b = {}) {
   return (isWallTopSnapItem(a) || isWallTopSnapItem(b)) && (isLedRailEntry(a) || isLedRailEntry(b));
 }
 
-function collidesWithReserveProtectedArea(candidate, items = [], ignoreId = null) {
+function collidesWithReserveProtectedArea(candidate, items = [], ignoreId = null, width = 0, depth = 0) {
   const candidateBox = itemHardCollisionBox(candidate);
   if (!candidateBox) return false;
   return (items || []).some((item) => {
     if (!item || item.id === ignoreId || (!isReserveSceneItem(item)
       && !(isSignatureLedArch(item) && isReserveSceneItem(candidate)))) return false;
+    if (width > 0 && depth > 0 && reserveInteriorItemFits(candidate, item, width, depth)) return false;
     const reserveBox = itemHardCollisionBox(item);
     return reserveBox ? boxesOverlap(candidateBox, reserveBox) : false;
   });
@@ -24006,6 +24314,15 @@ function itemGroupBounds(item) {
       return centeredBounds([0.6, 0.05, d]);
     }
     const b = itemPlacementBoundsOverride(item) || centeredBounds(itemDefaultSize(item));
+    if (isCeilingMountedItem(item) && isHighSignageVisualItem(item)) {
+      const nominal = squareHangingSignSize(item);
+      if (nominal) {
+        const extentX = Math.max(nominal / 2, Math.abs(b.minX), Math.abs(b.maxX));
+        const extentZ = Math.max(nominal / 2, Math.abs(b.minZ), Math.abs(b.maxZ));
+        return { ...b, minX: -extentX, maxX: extentX, minZ: -extentZ, maxZ: extentZ,
+          width: extentX * 2, depth: extentZ * 2, centerX: 0, centerZ: 0 };
+      }
+    }
     if (item?.dimensions?.depthLocked6cm) {
       const clampedMaxZ = b.minZ + wallThickness;
       return { ...b, maxZ: clampedMaxZ, depth: wallThickness };
@@ -24370,7 +24687,6 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
   const dragPointerOffset = useRef({ x: 0, z: 0 });
   const dragGrabHeight = useRef(0);
   const dragGrabZ = useRef(0);
-  const dragStartPointer = useRef(null);
   const lastDragPointer = useRef(null);
   const draggingItem = useMemo(() => items.find((item) => item.id === draggingId) || null, [items, draggingId]);
   const selectedItem = useMemo(() => items.find((item) => item.id === selectedId) || null, [items, selectedId]);
@@ -24386,13 +24702,21 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
     if (last && last.x === pointer.clientX && last.y === pointer.clientY) { event.stopPropagation(); return; }
     const projectedPoint = draggingItem && isWallItem(draggingItem)
       ? wallDragPointFromRay(event.ray, draggingItem, items, width, depth, cameraPivot, layout)
-      : isSignatureLedArch(draggingItem) && !draggingItem?.options?.signatureArchWall
-        ? signatureLedArchDragPoint(event.ray, cameraPivot, dragGrabHeight.current, dragGrabZ.current)
+      : isBackWallAdjustableReserveItem(draggingItem) || (isSignatureLedArch(draggingItem) && !draggingItem?.options?.signatureArchWall)
+        ? horizontalDragPoint(event.ray, cameraPivot, dragGrabHeight.current, dragGrabZ.current)
         : floorDragPointFromRay(event.ray, cameraPivot, dragGrabHeight.current);
     if (!projectedPoint) return;
     lastDragPointer.current = { x: pointer.clientX, y: pointer.clientY };
     event.stopPropagation();
-    onDragMove(applyDragPointerOffset(projectedPoint, dragPointerOffset.current));
+    const point = applyDragPointerOffset(projectedPoint, dragPointerOffset.current);
+    if (isSignatureArchItem(draggingItem)) {
+      const wallPointer = floorDragPointFromRay(event.ray, cameraPivot, dragGrabHeight.current);
+      if (wallPointer) {
+        point.wallPointer = wallPointer;
+        point.z = applyDragPointerOffset(wallPointer, dragPointerOffset.current).z;
+      }
+    }
+    onDragMove(point);
   };
 
   const setItemHover = (itemId, hovered) => {
@@ -24435,7 +24759,6 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
             dragGrabHeight.current = event.point.y;
             dragGrabZ.current = event.point.z;
             lastDragPointer.current = null;
-            dragStartPointer.current = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY };
             dragPointerOffset.current = sceneItemDragPointerOffset(
               item,
               { x: event.point.x - cameraPivot[0], z: event.point.z - cameraPivot[2] },
@@ -24449,9 +24772,6 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
           onDragEnd={(event) => {
             event.stopPropagation();
             if (draggingId !== item.id) return;
-            const start = dragStartPointer.current;
-            if (start && Math.hypot(event.nativeEvent.clientX - start.x, event.nativeEvent.clientY - start.y) >= 2) dragFromPointer(event);
-            dragStartPointer.current = null;
             if (event.target.hasPointerCapture?.(event.pointerId)) event.target.releasePointerCapture(event.pointerId);
             dragPointerOffset.current = { x: 0, z: 0 };
             setDraggingId(null);
@@ -25865,12 +26185,14 @@ function CeilingItemStrip({ item, selected, hovered, dragging }) {
 }
 
 function SceneItemContent({ item, selected, hovered, dragging, visualContext }) {
-  const bounds = itemGroupBounds(item);
+  const groupBounds = itemGroupBounds(item);
+  const highSign = isCeilingMountedItem(item) && isHighSignageVisualItem(item);
+  const bounds = highSign ? { ...groupBounds, height: hangingSignBodyHeight(item, groupBounds.height) || 1 } : groupBounds;
   const centerY = isCenterAnchoredWallModel(item) ? 0 : null;
   const hitboxMinimum = isWallItem(item) || isLedRailEntry(item) || isAutomaticSpotItem(item)
     ? [0.3, 0.3, 0.3]
     : null;
-  if (isCeilingMountedItem(item) && !item.modelUrl) {
+  if (isCeilingMountedItem(item) && !item.modelUrl && !highSign) {
     return <CeilingItemStrip item={item} selected={selected} hovered={hovered} dragging={dragging} />;
   }
   return (
@@ -25878,6 +26200,7 @@ function SceneItemContent({ item, selected, hovered, dragging, visualContext }) 
       {item.type === 'chair' && <Chair selected={selected} hovered={hovered} dragging={dragging} />}
       {item.type === 'table' && <Table selected={selected} hovered={hovered} dragging={dragging} />}
       {item.type === 'counter' && <Counter selected={selected} hovered={hovered} dragging={dragging} />}
+      {highSign && !item.modelUrl && <ObjHitbox bounds={bounds} />}
       {item.modelUrl && (
         <>
           {!isSignatureArchItem(item) && <ObjHitbox bounds={bounds} centerY={centerY} minSize={hitboxMinimum} />}

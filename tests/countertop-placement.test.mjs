@@ -20,6 +20,7 @@ function placementContext() {
     isWallTopSnapItem: () => false,
     isAutomaticReserveItem: () => false,
     collidesWithReserveProtectedArea: () => false,
+    reserveInteriorItemFits: () => false,
     collidesWithPartitionHeads: () => false,
     itemCollisionEnabled: () => true,
     isSignatureArchItem: () => false,
@@ -36,7 +37,8 @@ function placementContext() {
   });
   for (const name of [
     'normalizedItemText', 'rotatePoint', 'isHorizontalLedWall', 'isReserveSceneItem', 'isCountertopAccessory', 'isStorageCabinetSceneItem', 'canSupportCountertopAccessory',
-    'accessoryFitsSurface', 'detachCountertopAccessory', 'floorItemBaseY',
+    'accessoryFitsSurface', 'detachCountertopAccessory', 'floorItemBaseY', 'reserveShelfSupports', 'fitsCountertopSupport', 'countertopSupportTop', 'snapCoffeeToReserveShelf',
+    'hasReserveShelfHeightSeparation',
     'placeCountertopAccessory', 'resolveSurfaceAttachments', 'itemHardCollisionBox',
     'itemCollisionBox', 'boxesOverlap', 'collidesWithScene', 'isSameSceneTransform',
     'updateSceneItemWithCollision',

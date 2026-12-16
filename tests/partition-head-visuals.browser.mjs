@@ -117,8 +117,7 @@ try {
   await checkbox.uncheck();
   await page.waitForFunction(() => window.headItems.length === 2 && window.headItems.every((item) => item.options.headMainImageName === 'common.svg'));
   assert.equal(await uploads.count(), 1);
-  await page.getByRole('checkbox', { name: 'Je fournirai le visuel plus tard' }).check();
-  await page.waitForFunction(() => window.headItems.every((item) => item.options.visualPending));
+  assert.equal(await page.getByRole('checkbox', { name: 'Je fournirai le visuel plus tard' }).count(), 0);
   await page.locator('.partition-head-upload-block .wall-cover-remove-preview').click();
   await page.waitForFunction(() => window.headItems.every((item) => !item.options.headMainImageUrl && !item.options.visualPending));
   await page.waitForFunction(() => window.savedScene.options.partitionHeadVisuals.right.headMainImageName === '');

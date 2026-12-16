@@ -501,7 +501,7 @@ test('the admin/email marker exports printable dimensions and preview URLs, not 
   const visuals = api.technicalPlanVisuals(items);
   assert.deepEqual(Array.from(visuals, (visual) => visual.format), ['1000 × 2500 mm', '2000 × 2500 mm', '3000 × 2500 mm', '1940 × 2500 mm']);
   assert.equal(visuals[0].imageUrl, imageUrl);
-  assert.match(visuals[0].status, /En attente/);
+  assert.match(visuals[0].status, /Visuel manquant/);
   assert.match(visuals[0].placement, /Cloison réserve/);
 });
 
@@ -908,4 +908,13 @@ test('BAT keeps a reserve-mounted LED assembly on its object wall, without flatt
     if (orientation === 'x') assert.equal(rectangles[0].y, -57);
     else assert.equal(rectangles[0].x, -57);
   }
+});
+
+test('reserve shelf BAT pictos keep their left-hand correction but not on right-hand reserves', () => {
+  const { api } = runtime();
+  const entry = { type: 'shelf', label: 'Bloc 3 Étagères + Multiprise', dimensions: { batPictoUrl: '/shelf.svg' } };
+  const shelf = { type: 'shelf', groupId: 'reserve-1', groupLabel: 'Réserve 2 m² arrière gauche', rotation: 90 };
+  assert.equal(api.technicalSvgPictoDescriptor(shelf, entry).rotationOffset, 180);
+  assert.equal(api.technicalSvgPictoDescriptor({ ...shelf, groupLabel: 'Réserve arrière droite' }, entry).rotationOffset, 0);
+  assert.equal(api.technicalSvgPictoDescriptor({ ...shelf, groupLabel: 'Réserve', groupPlacement: 'back-right' }, entry).rotationOffset, 0);
 });

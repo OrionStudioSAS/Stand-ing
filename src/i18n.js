@@ -86,7 +86,6 @@ export const translations = {
     wall_cover_not_selected: '',
     wall_cover_toggle_add: 'Activer {label}',
     wall_cover_toggle_remove: 'Retirer {label}',
-    wall_cover_pending_visual: 'Je fournirai le visuel plus tard',
     wall_cover_remove_preview: 'Retirer l’aperçu',
     footprint_included_colors: 'Coloris inclus',
     wall_color_included_singular: 'Couleur incluse',
@@ -245,7 +244,6 @@ export const translations = {
     partition_format_subtitle: 'Format 800 × 500 mm',
     partition_visual_left: 'Tête de cloison gauche',
     partition_visual_right: 'Tête de cloison droite',
-    visual_pending_label: 'Je fournirai le visuel plus tard',
 
     // PartitionHeadOptionsPanel (inline edit)
     partition_head_title: 'Tête de cloison',
@@ -574,7 +572,6 @@ export const translations = {
     wall_cover_not_selected: '',
     wall_cover_toggle_add: 'Enable {label}',
     wall_cover_toggle_remove: 'Remove {label}',
-    wall_cover_pending_visual: 'I want a visual, but I don’t have it yet',
     wall_cover_remove_preview: 'Remove preview',
     footprint_included_colors: 'Included colours',
     wall_color_included_singular: 'Included colour',
@@ -733,7 +730,6 @@ export const translations = {
     partition_format_subtitle: 'Format 800 × 500 mm',
     partition_visual_left: 'Left partition head',
     partition_visual_right: 'Right partition head',
-    visual_pending_label: 'I will provide the visual later',
 
     // PartitionHeadOptionsPanel (inline edit)
     partition_head_title: 'Partition head',

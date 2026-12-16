@@ -143,10 +143,7 @@ try{
   await page.getByRole('button',{name:'Reouvrir test',exact:true}).click();await page.getByRole('button',{name:/^Arche/}).click();
   assert.equal(await sizeGroup.getByRole('button',{name:/^3 m/}).getAttribute('aria-pressed'),'true');assert.equal(await lightingGroup.getByRole('button',{name:'Spot',exact:true}).getAttribute('aria-pressed'),'true');
   const pending=page.getByRole('checkbox',{name:'Je fournirai le visuel plus tard',exact:true});
-  await pending.first().check();
-  await page.waitForFunction(()=>window.savedScene?.items.some(i=>i.options.textureSlotValues?.['signature-arch-led-30']?.visualPending));
-  await page.getByRole('button',{name:'Reouvrir test',exact:true}).click();await page.getByRole('button',{name:/^Arche/}).click();
-  assert.equal(await pending.first().isChecked(),true);
+  assert.equal(await pending.count(), 0);
   assert.equal(await page.getByRole('button',{name:'Appliquer',exact:true}).count(),0);await page.getByRole('button',{name:/^Arche/}).click();assert.equal(await page.locator('.signature-arch-card').count(),0);
   await page.getByRole('button',{name:/^Arche/}).click();
   await page.screenshot({path:'/tmp/standing-arch-variants.png'});
@@ -158,7 +155,7 @@ try{
   assert.equal(await sizeGroup.getByRole('button',{name:/^3 m/}).isDisabled(),true);assert.equal(await ledSwitch.getAttribute('aria-checked'),'true');assert.equal(await page.evaluate(()=>window.archPricing.lines.filter(l=>l.type.startsWith('signature-arch-led-wall-')).length),1);
   assert.equal(await sizeGroup.getByRole('button',{name:/^3 m/}).getAttribute('title'),'Disponible à partir de 3,63 m de profondeur');
   assert.match(await sizeGroup.getByRole('button',{name:/^3 m/}).innerText(),/Non disponible/);
-  assert.deepEqual(await page.evaluate(()=>window.savedScene.items.find(i=>i.options.signatureBaseKey==='arche').options.textureSlotValues['signature-arch-led-30']),{...slots['signature-arch-led-30'],visualPending:true});
+  assert.deepEqual(await page.evaluate(()=>window.savedScene.items.find(i=>i.options.signatureBaseKey==='arche').options.textureSlotValues['signature-arch-led-30']),slots['signature-arch-led-30']);
   assert.equal(await page.evaluate(()=>window.archPricing.lines.filter(l=>l.type.startsWith('signature-arch-size-')).length),0);
   await page.getByRole('button',{name:'Profondeur 3m63 test',exact:true}).click();await page.getByRole('button',{name:/^Arche/}).click();
   assert.equal(await sizeGroup.getByRole('button',{name:/^3 m/}).isEnabled(),true);
