@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isTestScene, productionSalons, assetHallRestriction, hangingSetbackMeters, squareHangingSignSize } from '../src/backofficeProduction.js';
+import { isTestScene, productionSalons, assetHallRestriction, hallRestrictionSalonScopes, objectHallRestriction, hangingSetbackMeters, squareHangingSignSize } from '../src/backofficeProduction.js';
 
 test('test email matching is exact and excludes only those scenes from salon statistics', () => {
   const members = new Set(['test@example.com']);
@@ -29,4 +29,29 @@ test('nominal full square footprint and configurable setback, including zero', (
   assert.equal(hangingSetbackMeters(undefined), .5);
   assert.equal(hangingSetbackMeters(0), 0);
   assert.equal(hangingSetbackMeters(750), .75);
+});
+
+test('selected salons scope objects by stable ID and preserve legacy name rules', () => {
+  const name = 'SIAE 2027, Paris';
+  const restriction = { mode: 'block', halls: '1', salonScopes: [{ id: 'siae', name }], message: 'Indisponible' };
+  const entry = { type: 'chair', label: 'Chaise', dimensions: { hallRestriction: restriction } };
+  assert.equal(assetHallRestriction(entry, 'Hall 1', { id: 'siae', name: 'SIAE renommé' })?.message, 'Indisponible');
+  assert.equal(assetHallRestriction(entry, '1', { id: 'different', name }), null);
+  assert.equal(assetHallRestriction(entry, 'Hall 1', { name })?.mode, 'block');
+  assert.equal(assetHallRestriction(entry, 'Hall 1', name + ' édition suivante'), null);
+  assert.equal(assetHallRestriction(entry, 'Hall 11', { id: 'siae', name }), null);
+  assert.deepEqual(hallRestrictionSalonScopes({ salons: 'SIAE; SITL' }), [{ name: 'SIAE', legacy: true }, { name: 'SITL', legacy: true }]);
+  assert.equal(assetHallRestriction({ dimensions: { hallRestriction: { ...restriction, salons: 'Old name', salonScopes: [] } } }, '1', 'A different salon')?.mode, 'block');
+});
+
+test('composed objects inherit restrictions from required objects, not selectable variants', () => {
+  const old = { type: 'fridge', dimensions: { hallRestriction: { mode: 'hide', halls: '1' } } };
+  const updated = { type: 'fridge', dimensions: { hallRestriction: { mode: 'block', halls: '1', message: 'Pas de frigo' } } };
+  const group = { type: 'kitchen', children: [old] };
+  const alternatives = { type: 'variant-group-kitchen', dimensions: { variantAssets: [old, { type: 'other' }] } };
+  assert.equal(objectHallRestriction(group, '1')?.mode, 'hide');
+  assert.equal(objectHallRestriction(group, '1', '', new Map([[old.type, updated]]))?.message, 'Pas de frigo');
+  assert.equal(objectHallRestriction(group, '1', '', new Map([[old.type, { type: old.type }]])), null);
+  assert.equal(objectHallRestriction(alternatives, '1'), null);
+  assert.equal(objectHallRestriction(group, '2'), null);
 });

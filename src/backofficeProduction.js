@@ -8,16 +8,49 @@ export function productionSalons(salons, testMembers) {
   return salons.map(salon => ({ ...salon, scenes: (salon.scenes || []).filter(scene => !isTestScene(scene, testMembers)) }));
 }
 
+const salonScopeName = value => String(value || '').trim().toLowerCase();
+
+export function hallRestrictionSalonScopes(rule = {}) {
+  if (Array.isArray(rule?.salonScopes)) {
+    return rule.salonScopes.filter(scope => scope?.id || salonScopeName(scope?.name));
+  }
+  return String(rule?.salons || '').split(/[,;]+/).map(name => name.trim()).filter(Boolean)
+    .map(name => ({ name, legacy: true }));
+}
+
 export function assetHallRestriction(asset = {}, hall = '', salon = '') {
   const rule = asset.dimensions?.hallRestriction;
   const normalize = value => String(value || '').trim().toLowerCase().replace(/^(?:hall|pavillon)\s+/, '');
-  const salonKey = String(salon || '').trim().toLowerCase();
-  const salonScopes = String(rule?.salons || '').split(/[,;]+/).map(value => value.trim().toLowerCase()).filter(Boolean);
-  if (salonScopes.length && !salonScopes.some(scope => salonKey === scope || salonKey.startsWith(scope + ' '))) return null;
+  const salonId = typeof salon === 'object' ? String(salon?.id || '') : '';
+  const salonKey = salonScopeName(typeof salon === 'object' ? salon?.name : salon);
+  const scopes = hallRestrictionSalonScopes(rule);
+  if (scopes.length && !scopes.some(scope => {
+    if (scope.id && salonId) return String(scope.id) === salonId;
+    const name = salonScopeName(scope.name);
+    return Boolean(name && (salonKey === name || (scope.legacy && salonKey.startsWith(name + ' '))));
+  })) return null;
   const hallKey = normalize(hall);
   if (!hallKey || !['hide', 'block'].includes(rule?.mode)) return null;
   if (!String(rule.halls || '').split(/[,;\n]+/).map(normalize).includes(hallKey)) return null;
   return { mode: rule.mode, message: String(rule.message || '').trim() };
+}
+
+export function objectHallRestriction(entry, hall, salon, sources, ancestors = new Set()) {
+  if (!entry || ancestors.has(entry.type)) return null;
+  const source = sources?.get(entry.type) || entry;
+  const own = assetHallRestriction(source, hall, salon);
+  if (own?.mode === 'hide') return own;
+  // A fixed assembly can't be added without its required children.
+  const children = entry.children || entry.dimensions?.children || source.dimensions?.children || [];
+  if (!children.length) return own;
+  const path = new Set(ancestors).add(entry.type);
+  let blocked = own;
+  for (const child of children) {
+    const restriction = objectHallRestriction(child, hall, salon, sources, path);
+    if (restriction?.mode === 'hide') return restriction;
+    blocked ||= restriction;
+  }
+  return blocked;
 }
 
 export function hangingSetbackMeters(value) {

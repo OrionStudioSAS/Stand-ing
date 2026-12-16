@@ -16464,8 +16464,9 @@ img.asset-thumb {
 .admin-bat-feedback-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 1rem; background: #fff; border: 1px solid #dce5ef; border-radius: .65rem; }
 .admin-bat-feedback-row small { display: block; color: #53647b; padding-top: .2rem; }
 .admin-bat-feedback-row p { margin: .45rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.admin-bat-feedback-actions { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: .5rem; }
-.admin-bat-feedback-overlay { position: fixed; inset: 0; z-index: 3100; display: grid; place-items: center; background: #14283b85; padding: 1rem; }
+.admin-bat-feedback-row > div:first-child { flex: 1; min-width: 0; }
+.admin-bat-feedback-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 55%; gap: .5rem; }
+.admin-bat-feedback-overlay { position: fixed; inset: 0; z-index: 5100; display: grid; place-items: center; background: #14283b85; padding: 1rem; }
 .admin-bat-feedback-dialog { background: #f8fafc; width: min(100%, 45rem); max-height: 90dvh; overflow: auto; padding: 1.3rem; border-radius: .85rem; box-shadow: 0 1rem 3rem #14283b36; }
 .admin-bat-feedback-form, .admin-bat-feedback-form label { display: grid; gap: .55rem; }
 .admin-bat-feedback-form { margin: .8rem 0 1rem; }
@@ -16473,7 +16474,7 @@ img.asset-thumb {
 .admin-bat-feedback-form button { justify-self: start; }
 @media (max-width: 650px) {
   .admin-bat-feedback-row { flex-direction: column; }
-  .admin-bat-feedback-actions { flex-shrink: 1; }
+  .admin-bat-feedback-actions { justify-content: flex-start; max-width: none; }
 }
 .wall-cover-guidance { display: grid; gap: .55rem; margin: .55rem 0 .85rem; }
 .wall-cover-guidance > div { display: flex; align-items: flex-start; gap: .55rem; padding: .65rem .75rem; background: #f4f7fb; border: 1px solid #e2e8f0; border-radius: .55rem; }
@@ -16482,3 +16483,6 @@ img.asset-thumb {
 .wall-cover-guidance strong { color: #243d60; }
 .asset-hall-restriction { display: grid; gap: .6rem; padding: .8rem; margin: .5rem 0; border: 1px solid #dce5ef; border-radius: .55rem; }
 .asset-hall-restriction legend { padding: 0 .3rem; font-weight: 650; }
+.asset-hall-salon-scopes { display: flex; flex-wrap: wrap; gap: .4rem; }
+.asset-hall-salon-scopes button { display: inline-flex; align-items: center; gap: .35rem; padding: .3rem .6rem; border: 1px solid #d5e0ee; border-radius: 999px; background: #f3f7fc; color: #233f66; font: inherit; cursor: pointer; }
+.asset-hall-salon-scopes button:hover { background: #e6eef9; }

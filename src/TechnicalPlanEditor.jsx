@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Plus, Download, Save, RotateCcw, Trash2 } from 'lucide-react';
+import { X, Plus, Download, Save, RotateCcw, Trash2, MessageSquare } from 'lucide-react';
 import { createTechnicalPlanSvg, exportTechnicalPdf } from './technicalExport.js';
 import { moveTechnicalPlanElement, normalizeTechnicalPlanEdits } from './technicalPlanEdits.js';
 import { loadTechnicalPlanEdits, saveTechnicalPlanEdits } from './data/technicalPlanStore.js';
 
-export default function TechnicalPlanEditor({ sceneId, options, onClose }) {
+export default function TechnicalPlanEditor({ sceneId, options, onClose, onFeedback, feedbackOpen = false }) {
   const [edits, setEdits] = useState(() => normalizeTechnicalPlanEdits());
   const [saved, setSaved] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -63,7 +63,7 @@ export default function TechnicalPlanEditor({ sceneId, options, onClose }) {
 
   useEffect(() => {
     const previous = document.activeElement;
-    document.querySelector('.bat-editor > header button')?.focus();
+    document.querySelector('.bat-editor-close')?.focus();
     return () => { if (previous?.isConnected) previous.focus(); };
   }, []);
 
@@ -111,7 +111,7 @@ export default function TechnicalPlanEditor({ sceneId, options, onClose }) {
     return { x: point.x / svg.viewBox.baseVal.width, y: point.y / svg.viewBox.baseVal.height };
   };
 
-  return createPortal(<div className="bat-editor" role="dialog" aria-modal="true" aria-label="Éditeur du BAT" onKeyDown={(event) => {
+  return createPortal(<div className="bat-editor" role="dialog" aria-modal="true" aria-label="Éditeur du BAT" inert={feedbackOpen || undefined} onKeyDown={(event) => {
     if (event.key === 'Escape') close();
     if (event.key === 'Tab') {
       const focusable = [...event.currentTarget.querySelectorAll('button:not(:disabled), input, textarea, select')];
@@ -120,7 +120,10 @@ export default function TechnicalPlanEditor({ sceneId, options, onClose }) {
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     }
   }}>
-    <header><div><small>BAT · A3 paysage</small><h2>{options.documentInfo.title}</h2></div><span>{dirty ? 'Modifications non enregistrées' : 'Plan technique'}</span><button disabled={busy} onClick={close} aria-label="Fermer l'éditeur BAT"><X size={20} /></button></header>
+    <header><div><small>BAT · A3 paysage</small><h2>{options.documentInfo.title}</h2></div><span>{dirty ? 'Modifications non enregistrées' : 'Plan technique'}</span>
+      {onFeedback && <button type="button" onClick={onFeedback}><MessageSquare size={15} />Retour BAT</button>}
+      <button type="button" className="bat-editor-close" disabled={busy} onClick={close} aria-label="Fermer l'éditeur BAT"><X size={20} /></button>
+    </header>
     <div className="bat-editor-layout">
       <main>
         <div className="bat-editor-paper" ref={preview} aria-label="Aperçu BAT : faites glisser un picto ou une annotation" onPointerDown={(event) => {

@@ -16,19 +16,22 @@ const assets = [
     storagePaths: ['shared-asset/meshes/chair.obj', 'shared-asset/meshes/chair.mtl', 'shared-asset/textures/blue fabric.png'],
     materialPath: 'shared-asset/meshes/chair.mtl', materialUrl: modelRoot + '/meshes/chair.mtl',
   } },
-  { type: 'group-test', label: 'Groupe test', dimensions: { isVariantGroup: true } },
+  { type: 'group-test', label: 'Groupe test', dimensions: { isVariantGroup: true, variantAssetTypes: ['glb-test', 'obj-test-copy'] } },
+  { type: 'composition-test', label: 'Composition test', dimensions: { isGroup: true, children: [{ id: 'existing-child', type: 'obj-test-copy', x: 0, y: 0, z: 0 }] } },
 ];
 const harness = `import React,{useState} from 'react';import{createRoot} from 'react-dom/client';import{AssetDrawer}from'/src/__asset-download-app.jsx';
-const assets=${JSON.stringify(assets)};function Test(){const [asset,setAsset]=useState(assets[0]);return <>
+const assets=${JSON.stringify(assets)};
+const salons=[{id:'siae',name:'SIAE 2027'},{id:'sitl',name:'SITL 2027'}];
+function Test(){const [asset,setAsset]=useState(assets[0]);return <>
 {assets.map(a=><button key={a.type} onClick={()=>setAsset(a)}>{a.label}</button>)}
-{asset&&<AssetDrawer key={asset.type} asset={asset} assets={assets} scenes={[]} onClose={()=>setAsset(null)} />}
+{asset&&<AssetDrawer key={asset.type} asset={asset} assets={assets} scenes={[]} salons={salons} onSave={draft=>window.savedRestriction=draft.dimensions.hallRestriction} onClose={()=>setAsset(null)} />}
 </>};createRoot(document.getElementById('root')).render(<Test/>);`;
 
 const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0 }, plugins: [{
   name: 'asset-source-download',
   resolveId(id) { return id === '/src/__asset-download-app.jsx' ? appId : id === '/src/__asset-download-page.jsx' ? pageId : null; },
   load(id) {
-    if (id === appId) return source.replace("createRoot(document.getElementById('root')).render(<App />);", 'export {AssetDrawer};');
+    if (id === appId) return source.replace("createRoot(document.getElementById('root')).render(<App />);", 'export {AssetDrawer, filterHallRestrictedVariants};');
     if (id === pageId) return harness;
   },
   configureServer(vite) {
@@ -109,6 +112,38 @@ try {
   await page.getByRole('button', { name: 'Fermer', exact: true }).click();
   await page.getByRole('button', { name: 'Groupe test', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: /Télécharger le modèle/ }).count(), 0);
+  for (const [label, mode] of [['Groupe test', 'block'], ['Composition test', 'hide'], ['GLB test', 'block']]) {
+    if (label !== 'Groupe test') {
+      await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+      await page.getByRole('button', { name: label, exact: true }).click();
+    }
+    const fieldset = page.getByRole('group', { name: 'Disponibilité par hall' });
+    await fieldset.getByLabel('Si le hall correspond').selectOption(mode);
+    const picker = fieldset.getByLabel('Salons concernés');
+    await picker.selectOption({ label: 'SITL 2027' });
+    await picker.selectOption({ label: 'SIAE 2027' });
+    await fieldset.getByRole('button', { name: 'Retirer le salon SITL 2027' }).click();
+    await fieldset.getByLabel('Halls concernés').fill('1');
+    const message = 'Impossible dans ce hall';
+    if (mode === 'block') await fieldset.getByLabel('Message d’erreur').fill(message);
+    else assert.equal(await fieldset.getByLabel('Message d’erreur').count(), 0);
+    await page.evaluate(() => { window.savedRestriction = null; });
+    await page.getByRole('button', { name: /^Enregistrer/ }).click();
+    assert.deepEqual(await page.evaluate(() => window.savedRestriction), {
+      mode, salons: '', salonScopes: [{ id: 'siae', name: 'SIAE 2027' }], halls: '1',
+      ...(mode === 'block' ? { message } : {}),
+    });
+  }
+  const visible = await page.evaluate(async () => {
+    const { filterHallRestrictedVariants } = await import('/src/__asset-download-app.jsx');
+    const hidden = { type: 'hidden', dimensions: { hallRestriction: { mode: 'hide', halls: '1' } } };
+    const blocked = { type: 'blocked', dimensions: { hallRestriction: { mode: 'block', halls: '1', message: 'Pas ici' } } };
+    const variantGroup = { type: 'variant-group', dimensions: { variantAssets: [hidden, blocked],
+      configOptions: [{ type: 'select', choices: [{ entry: hidden }, { entry: blocked }] }] } };
+    const filtered = filterHallRestrictedVariants(variantGroup, 'Hall 1', '');
+    return [filtered.dimensions.variantAssets.map(item => item.type), filtered.dimensions.configOptions[0].choices.map(choice => choice.entry.type)];
+  });
+  assert.deepEqual(visible, [['blocked'], ['blocked']], 'Hide removes a variant, block keeps it visible to display the message');
   assert.deepEqual(errors, []);
   console.log('Admin asset downloads: original GLB and image, complete OBJ ZIP, responsive buttons and missing-file handling');
 } finally {

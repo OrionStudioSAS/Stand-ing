@@ -20,7 +20,8 @@ export async function listScenes() { await wait(100); return [other]; }
 export async function listClients() { await wait(180); return [{ id:'test-client', company_name:'ROZO exemple', display_name:target.client_name, scenes:[target, other] }]; }
 const roster = [{ id:'test-member', email: 'test@example.test', display_name:'Test interne', kind:'exposant' }];
 let addresses = [];
-let feedback = [];
+let feedback = JSON.parse(sessionStorage.getItem('bat-feedback-fixtures') || '[]');
+const persistFeedback = () => sessionStorage.setItem('bat-feedback-fixtures', JSON.stringify(feedback));
 export async function listAdminUsers() { return roster; }
 let setback = 500;
 export async function listSalons() { return [{ id:'salon-test', name:'Salon de vérification', status:'active', year:new Date().getFullYear(), scenes:[target, other], offers:[], hanging_setback_mm:setback }]; }
@@ -30,10 +31,10 @@ export async function listTestMemberEmails() { return addresses; }
 export async function setTestMemberEmail(email, checked) { addresses = checked ? [...addresses, email] : addresses.filter(value => value !== email); }
 export async function listBatFeedback(id) { return feedback.filter(row => !id || row.scene_id === id); }
 export async function addBatFeedback(scene_id, body) {
-  const row = { id: 'feedback-test', body, scene_id, resolved:false, created_at: new Date().toISOString() };
-  feedback.push(row); return row;
+  const row = { id: crypto.randomUUID(), body, scene_id, resolved:false, created_at: new Date().toISOString() };
+  feedback.push(row); persistFeedback(); return row;
 }
-export async function resolveBatFeedback(id, resolved) { const row = feedback.find(row => row.id === id); row.resolved = resolved; return row; }
+export async function resolveBatFeedback(id, resolved) { const row = feedback.find(row => row.id === id); row.resolved = resolved; persistFeedback(); return row; }
 export async function listObjectBank() { await wait(320); return [asset]; }
 export async function getSceneByToken(token) {
   if (token !== target.share_token) throw new Error('Mauvaise scène');
@@ -119,6 +120,15 @@ try {
   await editor.getByRole('heading', { name: target.project_name }).waitFor();
   await editor.getByRole('button', { name: 'Ajouter une annotation' }).click();
   await editor.getByLabel("Texte de l'annotation").fill('Annotation avant actualisation');
+  const feedbackButton = editor.getByRole('button', { name: 'Retour BAT', exact: true });
+  await feedbackButton.click();
+  await feedbackDialog.getByLabel('Correction à apporter').fill('Nouveau retour depuis l’éditeur.');
+  await feedbackDialog.getByRole('button', { name: 'Ajouter le retour' }).click();
+  await feedbackDialog.getByText('Nouveau retour depuis l’éditeur.', { exact: true }).waitFor();
+  await feedbackDialog.getByLabel('Correction à apporter').press('Escape');
+  await feedbackDialog.waitFor({ state: 'hidden' });
+  assert.equal(await editor.getByLabel("Texte de l'annotation").inputValue(), 'Annotation avant actualisation');
+  assert.equal(await feedbackButton.evaluate(button => button === document.activeElement), true);
   await editor.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await editor.getByText('BAT enregistré.', { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => history.state.adminBatSceneId), target.id);
@@ -134,13 +144,43 @@ try {
   await page.getByRole('heading', { name: 'Salons', exact: true }).first().waitFor();
   assert.equal(await editor.count(), 0);
 
+  await nav.getByRole('button', { name: 'Retours BAT' }).click();
+  const feedbackRow = page.locator('.admin-bat-feedback-row').filter({ hasText: 'Nouveau retour depuis l’éditeur.' });
+  await feedbackRow.waitFor();
+  const sceneLink = feedbackRow.getByRole('link', { name: 'Voir la scène' });
+  assert.match(await sceneLink.getAttribute('href'), /[?]scene=target-link$/);
+  assert.equal(await sceneLink.getAttribute('target'), '_blank');
+  const download = page.waitForEvent('download');
+  await feedbackRow.getByRole('button', { name: 'Télécharger le BAT' }).click();
+  assert.match((await download).suggestedFilename(), /[.]pdf$/);
+  await page.getByRole('textbox', { name: 'Rechercher', exact: true }).fill('Nouveau retour');
+  await feedbackRow.getByRole('button', { name: 'Ouvrir le BAT' }).click();
+  await editor.getByRole('heading', { name: target.project_name }).waitFor();
+  assert.equal(await page.evaluate(() => history.state.adminBatOrigin), 'bat-feedback');
+  await editor.getByRole('button', { name: "Fermer l'éditeur BAT" }).click();
+  await page.getByRole('heading', { name: 'Retours BAT', exact: true }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: 'Rechercher', exact: true }).inputValue(), 'Nouveau retour');
+  await feedbackRow.getByRole('button', { name: 'Ouvrir le BAT' }).click();
+  await editor.getByRole('heading', { name: target.project_name }).waitFor();
+  await feedbackButton.click();
+  await feedbackDialog.getByLabel('Correction à apporter').fill('Retour depuis l’onglet BAT.');
+  await feedbackDialog.getByRole('button', { name: 'Ajouter le retour' }).click();
+  await feedbackDialog.getByText('Retour depuis l’onglet BAT.', { exact: true }).waitFor();
+  await feedbackDialog.getByRole('button', { name: 'Fermer' }).click();
+  await page.reload();
+  await editor.getByRole('heading', { name: target.project_name }).waitFor();
+  await editor.getByRole('button', { name: "Fermer l'éditeur BAT" }).click();
+  await page.getByRole('heading', { name: 'Retours BAT', exact: true }).waitFor();
+  await page.getByText('Retour depuis l’onglet BAT.', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => history.state.adminBatOrigin), undefined);
+
   await page.evaluate(() => history.replaceState({ ...history.state, adminBatSceneId: 'deleted-scene' }, ''));
   await page.reload();
   await page.getByRole('alert').getByText('Cette scène est introuvable ou son BAT ne peut pas être chargé.').waitFor();
   assert.equal(await page.evaluate(() => history.state.adminBatSceneId), undefined, 'A stale link never opens a different scene');
   assert.equal(await editor.count(), 0);
   assert.deepEqual(errors, []);
-  console.log('Admin BAT: reload reopens the exact exhibitor document with its saved edits and assets; closing and missing scenes clear the restore state');
+  console.log('Admin BAT: editor feedback, PDF and scene actions, origin on close/reload, saved edits and stale scene handling');
 } finally {
   await browser?.close();
   await server.close();

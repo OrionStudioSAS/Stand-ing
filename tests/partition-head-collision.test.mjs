@@ -547,6 +547,7 @@ test('Changing arch variants preserves images and rejects an impossible replacem
   Object.assign(context, {
     readOnly: false, isSignatureStand: true, signatureArchItem: items[0],
     signatureArchColor: {}, selectedCarpetFootprintColor: {}, signatureArchColorOptions: () => ({}),
+    blockAssetPlacement: () => false,
     width: 4, depth: 4, layout: 'back', automaticReserveItems: [], automaticPartitionHeadItems: [head],
     makeItem: (type, width, depth, layout, entry) => ({ ...entry, id: 'new-arch', x: 0, z: 0 }),
     setItems: (update) => { items = update(items); },

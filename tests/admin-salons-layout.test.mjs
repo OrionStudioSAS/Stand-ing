@@ -57,6 +57,8 @@ test('a saved BAT tab falls back to the dashboard without affecting the remainin
   }
   api.window.history.state = { adminBatSceneId: 'scene-1' };
   assert.equal(api.initialAdminTab(), 'clients', 'An open editor wins over a tab saved by another browser tab');
+  api.window.history.state.adminBatOrigin = 'bat-feedback';
+  assert.equal(api.initialAdminTab(), 'bat-feedback', 'An editor opened from feedback restores that tab');
 });
 
 test('salon BAT tracking separates pending, sent, signed and explicit correction states', () => {

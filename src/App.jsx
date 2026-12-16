@@ -1,4 +1,4 @@
-import { assetHallRestriction, hangingSetbackMeters, isTestScene, productionSalons, squareHangingSignSize } from './backofficeProduction.js';
+import { hallRestrictionSalonScopes, hangingSetbackMeters, isTestScene, objectHallRestriction, productionSalons, squareHangingSignSize } from './backofficeProduction.js';
 import { addBatFeedback, listBatFeedback, resolveBatFeedback, listTestMemberEmails, setTestMemberEmail, saveSalonHangingSetback } from './data/sceneStore.js';
 import { signatureArchVariant, isSignatureLedArch, signatureArchChoice, signatureArchSizeSupplementLines, isLegacySignatureArch, upgradeLegacySignatureArch, signatureArchFitsDepth, signatureArchMinimumDepth, signatureArchRequiredDepth, signatureLedArchDragPoint as horizontalDragPoint } from './signatureArchVariants.js';
 import { wallCoverPackTariff, wallCoverQuote } from './wallCoverPricing.js';
@@ -1549,11 +1549,13 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     return sortCatalogEntries(uniqueCatalogEntries(entries)).map(entry => withHangingSetback(entry, initialScene.hanging_setback_mm));
   }, [objectBank, assetPackLabel, initialScene]);
   const restrictionHall = sceneHallLabel(initialScene, contactDetails);
+  const restrictionSalon = useMemo(() => ({ id: initialScene.salon_id, name: salonLabel }), [initialScene.salon_id, salonLabel]);
+  const hallRestrictionSources = useMemo(() => new Map(objectBank.map(asset => [asset.type, asset])), [objectBank]);
   const placeableCatalog = useMemo(
     () => availableCatalog.filter((entry) => (effectiveAdminViewer || !entry.dimensions?.adminOnly)
       && (!isSharedMeterCoverAsset(entry, assetPackLabel) || assetMatchesPack(entry, assetPackLabel)))
-      .map(entry => filterHallRestrictedVariants(entry, restrictionHall, salonLabel)).filter(Boolean),
-    [availableCatalog, assetPackLabel, effectiveAdminViewer, restrictionHall, salonLabel],
+      .map(entry => filterHallRestrictedVariants(entry, restrictionHall, restrictionSalon, hallRestrictionSources)).filter(Boolean),
+    [availableCatalog, assetPackLabel, effectiveAdminViewer, restrictionHall, restrictionSalon, hallRestrictionSources],
   );
   const hydratedItems = useMemo(() => resolveSurfaceAttachments(
     objectBankLoaded ? items.map((item) => {
@@ -2448,19 +2450,19 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     if (!side || readOnly) return;
     setPartitionHeadVisuals((current) => patchPartitionHeadVisuals(current, side, patch));
   };
-  const blockHighSignPlacement = (entry) => {
-    const restriction = assetHallRestriction(entry, restrictionHall, salonLabel);
+  const blockAssetPlacement = (entry, { ignoreHangingLimit = false } = {}) => {
+    const restriction = objectHallRestriction(entry, restrictionHall, restrictionSalon, hallRestrictionSources);
     if (restriction) {
       showPlacementMessage(restriction.message || 'Cet objet est indisponible dans votre hall.');
       return true;
     }
-    if (!isHighSignageVisualItem(entry) || !hangingSignPlacementBlocked(initialScene.source_payload?.hanging_limits)) return false;
+    if (ignoreHangingLimit || !isHighSignageVisualItem(entry) || !hangingSignPlacementBlocked(initialScene.source_payload?.hanging_limits)) return false;
     showPlacementMessage('Impossible de poser une enseigne haute sur votre scène.');
     return true;
   };
 
   const openAddItemConfigurator = (entry) => {
-    if (readOnly || blockHighSignPlacement(entry)) return;
+    if (readOnly || blockAssetPlacement(entry)) return;
     if (entryNeedsConfigurator(entry)) {
       setItemConfigModal({ mode: 'add', entry });
     } else {
@@ -2468,9 +2470,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     }
   };
 
-  const itemConfiguratorEntry = (item) => (item?.autoMeterCover ? meterCoverConfiguratorEntry : item?.options?.variantGroupType
-    ? findCatalogEntry(availableCatalog, item.options.variantGroupType)
-    : findCatalogEntry(availableCatalog, item?.type));
+  const itemConfiguratorEntry = (item) => {
+    if (item?.autoMeterCover) return meterCoverConfiguratorEntry;
+    const entry = findCatalogEntry(availableCatalog, item?.options?.variantGroupType || item?.type);
+    return filterHallRestrictedVariants(entry, restrictionHall, restrictionSalon, hallRestrictionSources) || entry;
+  };
 
   const selectSceneItem = (id) => {
     setSelectedId(id);
@@ -2508,8 +2512,10 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
 
   const closeItemConfigurator = () => setItemConfigModal(null);
 
-  const confirmItemConfigurator = ({ entry, item, options, quantity = 1 }) => {
-    if (readOnly || (entry && entry.type !== item?.type && blockHighSignPlacement(entry))) return;
+  const confirmItemConfigurator = ({ entry, variantEntry, groupEntry, item, options, quantity = 1 }) => {
+    if (readOnly) return;
+    if (entry && (entry.type !== item?.type || (variantEntry && options?.variantId !== item?.options?.variantId))
+      && [groupEntry, variantEntry, entry].some(candidate => candidate && blockAssetPlacement(candidate))) return;
     if (item?.autoMeterCover) {
       if (signatureMeterCoverEntries(availableCatalog).some((variant) => variant.type === entry?.type)) setSignatureMeterCoverType(entry.type);
       setItemConfigModal(null);
@@ -2534,7 +2540,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   };
 
   const replaceItemWithEntry = (item, entry, options = {}) => {
-    if ((assetHallRestriction(entry, restrictionHall, salonLabel) || !isHighSignageVisualItem(item)) && blockHighSignPlacement(entry)) return;
+    if (entry?.type !== item?.type && blockAssetPlacement(entry, { ignoreHangingLimit: isHighSignageVisualItem(item) })) return;
     if (isSignatureStand && isSignatureArchItem(entry) && !signatureArchFitsDepth(entry, depth)) return;
     let failedPlacement = false;
     setItems((current) => {
@@ -2584,7 +2590,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
 
   const selectSignatureArchVariant = (entry) => {
     const side = signatureArchItem?.options?.signatureArchWall;
-    if (readOnly || !isSignatureStand || !entry || !signatureArchFitsDepth(entry, side ? width : depth)) return;
+    if (readOnly || !isSignatureStand || !entry || !signatureArchFitsDepth(entry, side ? width : depth) || blockAssetPlacement(entry)) return;
     const activeItem = signatureArchItem;
     const color = signatureArchColor || selectedCarpetFootprintColor;
     const colorOptions = signatureArchColorOptions(color);
@@ -2721,7 +2727,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   };
 
   const addItem = (entry, options = {}, quantity = 1) => {
-    if (readOnly || blockHighSignPlacement(entry)) return;
+    if (readOnly || blockAssetPlacement(entry)) return;
     if (addRailsToLedPlan(entry, quantity)) return;
     if (isSignatureStand && isSignatureArchItem(entry) && !signatureArchFitsDepth(entry, depth)) {
       showPlacementMessage(`Cette arche nécessite au moins ${signatureArchRequiredDepth(entry).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur.`);
@@ -2929,7 +2935,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
 
   const setPrestigeSignagePresence = (enabled) => {
     if (readOnly || !isPrestigeStand) return;
-    if (enabled && blockHighSignPlacement({ label: 'Enseigne haute' })) return;
+    if (enabled && blockAssetPlacement({ label: 'Enseigne haute' })) return;
     if (!enabled) {
       setPrestigeSignageEnabled(false);
       const ids = new Set(includedPrestigeSignageItems.map((item) => item.id));
@@ -7427,6 +7433,8 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
       : visualOptions.textureSlotValues;
     onConfirm({
       entry: resolvedEntry,
+      variantEntry: selectedVariant?.entry,
+      groupEntry: isVariantGroup ? catalogEntry : null,
       item,
       quantity,
       options: {
@@ -8488,12 +8496,24 @@ function withHangingSetback(entry, setbackMm) {
   } };
 }
 
-function filterHallRestrictedVariants(entry, hall, salon) {
-  if (assetHallRestriction(entry, hall, salon)?.mode === 'hide') return null;
+function filterHallRestrictedVariants(entry, hall, salon, sources) {
+  if (!entry || objectHallRestriction(entry, hall, salon, sources)?.mode === 'hide') return null;
   const variants = entry.dimensions?.variantAssets;
-  if (!variants?.length) return entry;
-  const visible = variants.map(variant => filterHallRestrictedVariants(variant, hall, salon)).filter(Boolean);
-  return visible.length ? { ...entry, dimensions: { ...entry.dimensions, variantAssets: visible } } : null;
+  const configOptions = entry.dimensions?.configOptions;
+  const hadSelectChoices = configOptions?.some(option => option.type === 'select' && option.choices?.some(choice => choice.entry));
+  if (!variants?.length && !hadSelectChoices) return entry;
+  const visible = variants?.map(variant => filterHallRestrictedVariants(variant, hall, salon, sources)).filter(Boolean);
+  const options = configOptions?.map(option => {
+    if (option.type !== 'select' || !option.choices?.length) return option;
+    return { ...option, choices: option.choices.flatMap(choice => {
+      if (!choice.entry) return [choice];
+      const available = filterHallRestrictedVariants(choice.entry, hall, salon, sources);
+      return available ? [{ ...choice, entry: available }] : [];
+    }) };
+  });
+  const hasVariantChoices = options?.some(option => option.type === 'select' && option.choices?.some(choice => choice.entry));
+  if (!visible?.length && !hasVariantChoices) return null;
+  return { ...entry, dimensions: { ...entry.dimensions, variantAssets: visible, configOptions: options } };
 }
 
 function isHighSignageVisualItem(item = {}) {
@@ -11810,11 +11830,16 @@ function rememberedAdminBatSceneId() {
   return window.history.state?.adminBatSceneId || '';
 }
 
-function rememberAdminBatScene(sceneId) {
+function rememberAdminBatScene(sceneId, origin = 'clients') {
   try {
     const state = { ...window.history.state };
-    if (sceneId) state.adminBatSceneId = sceneId;
-    else delete state.adminBatSceneId;
+    if (sceneId) {
+      state.adminBatSceneId = sceneId;
+      state.adminBatOrigin = origin;
+    } else {
+      delete state.adminBatSceneId;
+      delete state.adminBatOrigin;
+    }
     window.history.replaceState(state, '');
   } catch {
     // The editor still works if browser history is unavailable.
@@ -11822,7 +11847,7 @@ function rememberAdminBatScene(sceneId) {
 }
 
 function initialAdminTab() {
-  if (rememberedAdminBatSceneId()) return 'clients';
+  if (rememberedAdminBatSceneId()) return window.history.state?.adminBatOrigin === 'bat-feedback' ? 'bat-feedback' : 'clients';
   try {
     const savedTab = window.localStorage.getItem(adminTabStorageKey);
     return adminTabs.includes(savedTab) ? savedTab : 'dashboard';
@@ -11899,7 +11924,7 @@ function DesignerDashboard({ user, adminProfile }) {
           </div>
         </header>
         <div className="admin-page-content">
-          {feedbackOpen ? <AdminBatFeedbackList scenes={scenes} /> : <>
+          {feedbackOpen ? <AdminBatFeedbackList scenes={scenes} assets={assets} assetsLoaded={!loading} /> : <>
           <section className="admin-clients-search-card">
             <div>
               <Search size={16} />
@@ -11995,7 +12020,7 @@ function AdminDashboard({ user, adminProfile }) {
   const packFilterChoices = useMemo(() => adminPackAssignmentChoices(salons), [salons]);
   const setTab = (nextTab) => {
     rememberAdminTab(nextTab);
-    if (nextTab !== 'clients' && rememberedAdminBatSceneId()) rememberAdminBatScene(null);
+    if (nextTab !== tab && rememberedAdminBatSceneId()) rememberAdminBatScene(null);
     setTabState(nextTab);
     setAdminSearch('');
     if (nextTab !== 'clients') setFilters({ search: '', salon: '', pack: '', status: '' });
@@ -12311,7 +12336,8 @@ function AdminDashboard({ user, adminProfile }) {
 
         <div className="admin-page-content">
           {testMembersError && ['dashboard', 'salons', 'clients', 'users'].includes(tab) && <p className="sync-result error" role="alert">{testMembersError} Les statistiques peuvent inclure des scènes de test.</p>}
-          {tab === 'bat-feedback' && <AdminBatFeedbackList scenes={scenes} users={adminUsers} search={adminSearch} onOpenBat={scene => { setTab("clients"); rememberAdminBatScene(scene.id); }} />}
+          {tab === 'bat-feedback' && <AdminBatFeedbackView scenes={scenes} clients={clients} users={adminUsers} assets={assets}
+            assetsLoaded={assetsLoaded} sceneListsLoaded={scenesLoaded && clientsLoaded} search={adminSearch} />}
           {tab === 'dashboard' && <AdminDashboardHome scenes={productionScenes} salons={productionOnlySalons} year={dashboardYear} search={adminSearch} onOpenRequests={() => setTab('requests')} onOpenSalon={(salon) => { setTab('salons'); setOpenSalonName(salon.name); }} />}
           {tab === 'salons' && (
             <AdminSalonsView
@@ -12349,7 +12375,7 @@ function AdminDashboard({ user, adminProfile }) {
               onSalonChanged={refreshSalons}
             />
           )}
-          {tab === 'clients' && <AdminClientsView testMembers={testMembers} onBatFeedback={setFeedbackScene} clients={clients} scenes={scenes} assets={assets} assetsLoaded={assetsLoaded} sceneListsLoaded={scenesLoaded && clientsLoaded} filters={filters} salonChoices={salonFilterChoices} packChoices={packFilterChoices} updateFilter={updateFilter} search={adminSearch} syncState={syncState} onSyncMonday={runMondaySync} onDeleteScene={deleteAdminScene} onReopenScene={reopenAdminScene} />}
+          {tab === 'clients' && <AdminClientsView testMembers={testMembers} users={adminUsers} onBatFeedback={setFeedbackScene} clients={clients} scenes={scenes} assets={assets} assetsLoaded={assetsLoaded} sceneListsLoaded={scenesLoaded && clientsLoaded} filters={filters} salonChoices={salonFilterChoices} packChoices={packFilterChoices} updateFilter={updateFilter} search={adminSearch} syncState={syncState} onSyncMonday={runMondaySync} onDeleteScene={deleteAdminScene} onReopenScene={reopenAdminScene} />}
           {tab === 'objects' && (
             <AdminObjectsView
               assets={assets}
@@ -12419,10 +12445,37 @@ function AdminSalonSetback({ salon, onSave }) {
   </form>;
 }
 
-function AdminBatFeedbackList({ scenes = [], users = [], search = '', sceneId = '', refresh = 0, onOpenBat }) {
+function AdminBatFeedbackView({ scenes, clients, users, assets, assetsLoaded, sceneListsLoaded, search }) {
+  const [refresh, setRefresh] = useState(0);
+  const knownScenes = useMemo(() => [...new Map([
+    ...clients.flatMap(client => client.scenes || []), ...scenes,
+  ].map(scene => [scene.id, scene])).values()], [clients, scenes]);
+  const { editor, editorError, loadingId, restoring, openEditor, closeEditor } = useAdminBatEditor({
+    assets, assetsLoaded, scenes: knownScenes, sceneListsLoaded, origin: 'bat-feedback',
+  });
+  return <>
+    {editorError && <p className="sync-result error" role="alert">{editorError}</p>}
+    {restoring && <p role="status">Réouverture du BAT…</p>}
+    <AdminBatFeedbackList scenes={knownScenes} users={users} assets={assets} assetsLoaded={assetsLoaded} search={search}
+      refresh={refresh} onOpenBat={openEditor} openingBatId={loadingId} />
+    {editor && <AdminTechnicalPlanEditor editor={editor} users={users} onClose={closeEditor} onFeedbackChanged={() => setRefresh(value => value + 1)} />}
+  </>;
+}
+
+function AdminBatFeedbackList({ scenes = [], users = [], assets = [], assetsLoaded = true, search = '', sceneId = '', refresh = 0, onOpenBat, openingBatId = '', onChanged }) {
   const [rows, setRows] = useState([]);
   const [filter, setFilter] = useState(sceneId ? 'all' : 'open');
   const [state, setState] = useState({ loading: true, id: '', error: '' });
+  const [download, setDownload] = useState({ id: '', error: '' });
+  const downloadBat = async (scene) => {
+    setDownload({ id: scene.id, error: '' });
+    try {
+      await downloadSceneTechnicalPlan(scene, assets);
+      setDownload({ id: '', error: '' });
+    } catch (error) {
+      setDownload({ id: '', error: isDeploymentAssetError(error) ? deploymentAssetErrorMessage : error.message || 'Le téléchargement du BAT a échoué.' });
+    }
+  };
   useEffect(() => {
     let live = true;
     setState({ loading: true, id: '', error: '' });
@@ -12444,7 +12497,7 @@ function AdminBatFeedbackList({ scenes = [], users = [], search = '', sceneId = 
         <option value="open">À traiter</option><option value="resolved">Traités</option><option value="all">Tous les retours</option>
       </select></div>}
     {state.loading && <p role="status">Chargement des retours…</p>}
-    {state.error && <p className="sync-result error" role="alert">{state.error}</p>}
+    {(state.error || download.error) && <p className="sync-result error" role="alert">{state.error || download.error}</p>}
     {!state.loading && !state.error && !visible.length && <p className="admin-empty-row">Aucun retour BAT.</p>}
     {visible.map(row => {
       const scene = sceneMap.get(row.scene_id);
@@ -12454,12 +12507,17 @@ function AdminBatFeedbackList({ scenes = [], users = [], search = '', sceneId = 
         <small>{row.resolved ? 'Traité' : 'À traiter'} · {adminUserDateTime(row.created_at)}{author ? ` · ${author.display_name || author.email}` : ''}</small>
         <p>{row.body}</p>
       </div><div className="admin-bat-feedback-actions">
-        {onOpenBat && scene && <button className="admin-outline-v2" type="button" onClick={() => onOpenBat(scene)}>Ouvrir le BAT</button>}
+        {onOpenBat && scene && <button className="admin-outline-v2" type="button" disabled={Boolean(openingBatId)}
+          onClick={() => onOpenBat(scene)}>{openingBatId === scene.id ? 'Chargement…' : 'Ouvrir le BAT'}</button>}
+        {!sceneId && scene?.share_token && <a className="admin-outline-v2" href={sceneShareUrl(scene)} target="_blank" rel="noreferrer">Voir la scène</a>}
+        {!sceneId && scene && <button className="admin-outline-v2" type="button" disabled={!assetsLoaded || Boolean(download.id)}
+          onClick={() => downloadBat(scene)}>{download.id === scene.id ? 'Préparation du BAT…' : 'Télécharger le BAT'}</button>}
         <button className="admin-outline-v2" disabled={Boolean(state.id) || state.loading} type="button" onClick={async () => {
           setState({ loading: false, id: row.id, error: '' });
           try {
             const updated = await resolveBatFeedback(row.id, !row.resolved);
             setRows(current => current.map(item => item.id === row.id ? updated : item));
+            onChanged?.();
             setState({ loading: false, id: '', error: '' });
           } catch (error) { setState({ loading: false, id: '', error: error.message || 'Modification impossible.' }); }
         }}>{row.resolved ? 'Rouvrir' : 'Marquer comme traité'}</button>
@@ -12468,35 +12526,47 @@ function AdminBatFeedbackList({ scenes = [], users = [], search = '', sceneId = 
   </section>;
 }
 
-function AdminBatFeedbackDialog({ scene, users, onClose }) {
+function AdminBatFeedbackDialog({ scene, users, onClose, onChanged }) {
   const [body, setBody] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const dialogRef = useRef(null);
   useEffect(() => {
-    const handler = event => { if (event.key === 'Escape' && !busy) onClose(); };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [busy, onClose]);
-  return <div className="admin-bat-feedback-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-    <section className="admin-bat-feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-bat-feedback-title">
+    const previous = document.activeElement;
+    dialogRef.current?.querySelector('textarea')?.focus();
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, []);
+  return createPortal(<div className="admin-bat-feedback-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+    <section ref={dialogRef} className="admin-bat-feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-bat-feedback-title"
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          if (!busy) onClose();
+        }
+        if (event.key !== 'Tab') return;
+        const focusable = event.currentTarget.querySelectorAll('button:not(:disabled), textarea');
+        const first = focusable[0], last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }}>
       <header className="admin-salon-detail-section-heading"><div><h2 id="admin-bat-feedback-title">Retour BAT</h2><p>{scene.project_name || scene.client_name} · Équipe interne uniquement</p></div>
         <button type="button" className="admin-outline-v2" disabled={busy} onClick={onClose} aria-label="Fermer"><X size={17} /></button></header>
       <form className="admin-bat-feedback-form" onSubmit={async event => {
         event.preventDefault();
         if (!body.trim() || busy) return;
         setBusy(true); setError('');
-        try { await addBatFeedback(scene.id, body); setBody(''); setRefresh(current => current + 1); }
+        try { await addBatFeedback(scene.id, body); setBody(''); setRefresh(current => current + 1); onChanged?.(); }
         catch (problem) { setError(problem.message || 'Impossible d’ajouter le retour.'); }
         finally { setBusy(false); }
       }}>
-        <label>Correction à apporter<textarea autoFocus required maxLength={4000} rows={4} value={body} onChange={event => setBody(event.target.value)} /></label>
+        <label>Correction à apporter<textarea required maxLength={4000} rows={4} value={body} onChange={event => setBody(event.target.value)} /></label>
         {error && <p role="alert">{error}</p>}
         <button type="submit" className="admin-primary-v2" disabled={busy || !body.trim()}>{busy ? 'Enregistrement…' : 'Ajouter le retour'}</button>
       </form>
-      <AdminBatFeedbackList sceneId={scene.id} users={users} refresh={refresh} />
+      <AdminBatFeedbackList sceneId={scene.id} users={users} refresh={refresh} onChanged={onChanged} />
     </section>
-  </div>;
+  </div>, document.body);
 }
 
 function adminTitle(tab) {
@@ -15378,7 +15448,7 @@ function adminClientSalonChoices(baseChoices = [], currentSalon = '') {
   return [...choices].sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
-function AdminClientsView({ testMembers = new Set(), onBatFeedback, clients, scenes = [], assets = [], assetsLoaded = true, sceneListsLoaded = true, filters, salonChoices = [], packChoices = [], updateFilter, search = '', syncState, onSyncMonday, onDeleteScene, onReopenScene }) {
+function AdminClientsView({ testMembers = new Set(), users = [], onBatFeedback, clients, scenes = [], assets = [], assetsLoaded = true, sceneListsLoaded = true, filters, salonChoices = [], packChoices = [], updateFilter, search = '', syncState, onSyncMonday, onDeleteScene, onReopenScene }) {
   const [deleteState, setDeleteState] = useState({ loadingId: '', error: '' });
   const [batDownload, setBatDownload] = useState({ sceneId: '', error: '' });
   const [reopenState, setReopenState] = useState({ sceneId: '', message: '', error: '' });
@@ -15540,7 +15610,7 @@ function AdminClientsView({ testMembers = new Set(), onBatFeedback, clients, sce
         <button className="admin-outline-v2" type="button" disabled={Boolean(loadingBatId)} onClick={() => openEditor(scene)}>{loadingBatId === scene.id ? 'Chargement…' : 'Modifier le BAT'}</button>
         {onBatFeedback && <button className="admin-outline-v2" type="button" onClick={() => onBatFeedback(scene)}>Retour BAT</button>}
       </div>)}</section></div>, document.body)}
-      {editor && <TechnicalPlanEditor {...editor} onClose={closeEditor} />}
+      {editor && <AdminTechnicalPlanEditor editor={editor} users={users} onClose={closeEditor} />}
     </section>
   );
 }
@@ -16022,6 +16092,44 @@ function AssetSourceDownload({ asset }) {
       {state.error && <p role="alert">{state.error}</p>}
     </div>
   );
+}
+
+function AssetHallRestrictionFields({ rule, salons, onChange }) {
+  const scopes = hallRestrictionSalonScopes(rule);
+  const choices = salons.filter(salon => salon?.id && salon.name?.trim())
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
+  const changeScopes = (salonScopes) => onChange({ salonScopes, salons: '' });
+  const addSalon = (id) => {
+    const salon = choices.find(choice => String(choice.id) === id);
+    if (salon) changeScopes([
+      ...scopes.filter(scope => !(scope.legacy && scope.name.toLowerCase() === salon.name.trim().toLowerCase())),
+      { id, name: salon.name.trim() },
+    ]);
+  };
+  return <fieldset className="asset-hall-restriction">
+    <legend>Disponibilité par hall</legend>
+    <label>Si le hall correspond<select value={rule.mode || ''} onChange={event => onChange({ mode: event.target.value })}>
+      <option value="">Aucune condition</option>
+      <option value="hide">Masquer l’objet</option>
+      <option value="block">Afficher un message et bloquer l’ajout</option>
+    </select></label>
+    {rule.mode && <>
+      <label>Salons concernés<select value="" onChange={event => addSalon(event.target.value)}>
+        <option value="" disabled>{scopes.length ? 'Ajouter un salon' : 'Tous les salons — sélectionner un salon'}</option>
+        {choices.filter(salon => !scopes.some(scope => String(scope.id) === String(salon.id)))
+          .map(salon => <option key={salon.id} value={salon.id}>{salon.name}</option>)}
+      </select></label>
+      {scopes.length > 0 && <div className="asset-hall-salon-scopes">
+        {scopes.map((scope, index) => {
+          const label = choices.find(salon => String(salon.id) === String(scope.id))?.name || scope.name;
+          return <button key={scope.id || `${scope.name}-${index}`} type="button" aria-label={`Retirer le salon ${label}`}
+            onClick={() => changeScopes(scopes.filter((_, position) => position !== index))}>{label}<X size={12} aria-hidden="true" /></button>;
+        })}
+      </div>}
+      <label>Halls concernés<input value={rule.halls || ''} placeholder="Ex. 1, 7.2" onChange={event => onChange({ halls: event.target.value })} /></label>
+      {rule.mode === 'block' && <label>Message d’erreur<input value={rule.message || ''} placeholder="Cet objet est indisponible dans votre hall." onChange={event => onChange({ message: event.target.value })} /></label>}
+    </>}
+  </fieldset>;
 }
 
 function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose, onSave, onDelete, onDuplicate }) {
@@ -16565,15 +16673,7 @@ function AssetDrawer({ asset, assets, scenes, salons: adminSalons = [], onClose,
 
         <div className="asset-drawer-content" ref={contentRef}>
         <div className="asset-drawer-general" style={{ display: isSimpleAsset && activeTab !== 'general' ? 'none' : undefined }}>
-            {!isColorGroup && <fieldset className="asset-hall-restriction">
-              <legend>Disponibilité par hall</legend>
-              <label>Si le hall correspond<select value={hallRestriction.mode || ''} onChange={event => updateHallRestriction({ mode: event.target.value })}>
-                <option value="">Aucune condition</option><option value="hide">Masquer l’objet</option><option value="block">Afficher un message et bloquer l’ajout</option>
-              </select></label>
-              {hallRestriction.mode && <label>Salons (facultatif)<input value={hallRestriction.salons || ''} placeholder="Ex. SIAE, SITL 2027" onChange={event => updateHallRestriction({ salons: event.target.value })} /></label>}
-              {hallRestriction.mode && <label>Halls concernés<input value={hallRestriction.halls || ''} placeholder="Ex. 1, 7.2" onChange={event => updateHallRestriction({ halls: event.target.value })} /></label>}
-              {hallRestriction.mode === 'block' && <label>Message d’erreur<input value={hallRestriction.message || ''} placeholder="Impossible d’élinguer une enseigne haute à votre emplacement." onChange={event => updateHallRestriction({ message: event.target.value })} /></label>}
-            </fieldset>}
+          {!isColorGroup && <AssetHallRestrictionFields rule={hallRestriction} salons={adminSalons} onChange={updateHallRestriction} />}
 
 
         <AssetPreview asset={draft} />
@@ -18107,7 +18207,22 @@ function GroupEditorModel({ item }) {
   return <><Model3D item={item} selected={false} hovered={false} dragging={false} /><ObjectBaseboards item={item} /></>;
 }
 
-function useAdminBatEditor({ assets, assetsLoaded, scenes, clientRows, sceneListsLoaded }) {
+function AdminTechnicalPlanEditor({ editor, users, onClose, onFeedbackChanged }) {
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const feedbackTrigger = useRef(null);
+  useEffect(() => {
+    if (feedbackOpen || !feedbackTrigger.current) return;
+    feedbackTrigger.current.focus();
+    feedbackTrigger.current = null;
+  }, [feedbackOpen]);
+  return <>
+    <TechnicalPlanEditor sceneId={editor.scene.id} options={editor.options} onClose={onClose}
+      onFeedback={(event) => { feedbackTrigger.current = event.currentTarget; setFeedbackOpen(true); }} feedbackOpen={feedbackOpen} />
+    {feedbackOpen && <AdminBatFeedbackDialog scene={editor.scene} users={users} onClose={() => setFeedbackOpen(false)} onChanged={onFeedbackChanged} />}
+  </>;
+}
+
+function useAdminBatEditor({ assets, assetsLoaded, scenes, clientRows = [], sceneListsLoaded, origin = 'clients' }) {
   const [request, setRequest] = useState(() => {
     const id = rememberedAdminBatSceneId();
     return id ? { id } : null;
@@ -18128,7 +18243,7 @@ function useAdminBatEditor({ assets, assetsLoaded, scenes, clientRows, sceneList
         const full = scene && await loadSceneForAdminAction(scene);
         if (full?.id !== request.id || !Array.isArray(full.items)) throw new Error('Cette scène est introuvable ou son BAT ne peut pas être chargé.');
         const options = await sceneTechnicalPlanOptions(full, assets);
-        if (active) setResult({ request, editor: { sceneId: full.id, options } });
+        if (active) setResult({ request, editor: { scene: full, options } });
       } catch (error) {
         if (!active) return;
         rememberAdminBatScene(null);
@@ -18144,7 +18259,7 @@ function useAdminBatEditor({ assets, assetsLoaded, scenes, clientRows, sceneList
     editorError: current?.error || '',
     loadingId: loading ? request.id : '',
     restoring: loading && !request.scene,
-    openEditor: (scene) => { rememberAdminBatScene(scene.id); setRequest({ id: scene.id, scene }); },
+    openEditor: (scene) => { rememberAdminBatScene(scene.id, origin); setRequest({ id: scene.id, scene }); },
     closeEditor: () => { rememberAdminBatScene(null); setRequest(null); setResult(null); },
   };
 }
