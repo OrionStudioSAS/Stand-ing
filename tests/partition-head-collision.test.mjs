@@ -63,7 +63,7 @@ function collisionContext() {
     'wallItemAxisRange', 'smclPartitionHeadWallAxis', 'applyWallPlacementRule',
     'partitionHeadModelBounds', 'partitionHeadPhysicalBox', 'partitionHeadBatPictoFrame', 'technicalPartitionHeadPose', 'collidesWithPartitionHeads',
     'collidesWithScene', 'horizontalLedWallFootprint', 'isObjectWallId', 'signatureArchWallX', 'signatureArchBackWallZ',
-    'placeSignatureArchAgainstBackWall', 'signatureArchSidePose', 'placeSignatureArchAlongSide', 'dragSignatureArch', 'closestUnblockedDrag', 'resolveSignatureLedArchPlacements', 'isTransformPatch', 'standFloorBounds', 'itemAllowedRegion', 'insetRect', 'ceilingPlacementRegions',
+    'placeSignatureArchAgainstBackWall', 'signatureArchSidePose', 'signatureArchFitsWall', 'placeSignatureArchOnWall', 'placeSignatureArchAlongSide', 'dragSignatureArch', 'closestUnblockedDrag', 'resolveSignatureLedArchPlacements', 'isTransformPatch', 'standFloorBounds', 'itemAllowedRegion', 'insetRect', 'ceilingPlacementRegions',
     'sideWallLength', 'sideWallStartZ', 'sideWallEndZ', 'sideWallCenterZ', 'wallAxisLimits',
     'freeWallIntervals', 'wallCoverSurfaceOptions', 'wallCoverDisplaySegments', 'wallCoverDisplayIntervals',
     'wallCoverDisplayBlockers', 'wallCoverSegmentFromInterval', 'wallCoverSegmentId',
@@ -561,7 +561,7 @@ test('Changing arch variants preserves images and rejects an impossible replacem
     readOnly: false, isSignatureStand: true, signatureArchItem: items[0],
     signatureArchColor: {}, selectedCarpetFootprintColor: {}, signatureArchColorOptions: () => ({}),
     blockAssetPlacement: () => false,
-    width: 4, depth: 4, layout: 'back', automaticReserveItems: [], automaticPartitionHeadItems: [head],
+    width: 4, depth: 4, layout: 'back', automaticReserveItems: [], automaticMeterCoverItems: [], automaticPartitionHeadItems: [head],
     makeItem: (type, width, depth, layout, entry) => ({ ...entry, id: 'new-arch', x: 0, z: 0 }),
     setItems: (update) => { items = update(items); },
     setSelectedId: (id) => { selectedId = id; },
@@ -571,7 +571,7 @@ test('Changing arch variants preserves images and rejects an impossible replacem
     entry: { ...arch, type: 'arch-suspension', label: 'Arche Totem + Plafond Suspension' },
   });
   const start = source.indexOf('  const selectSignatureArchVariant = (entry) => {');
-  const end = source.indexOf('\n  const updateSignatureArchColor =', start);
+  const end = source.indexOf('\n  const moveSignatureArchToWall =', start);
   vm.runInContext(source.slice(start, end), context);
   vm.runInContext('selectSignatureArchVariant(entry)', context);
   assert.equal(items.length, 1);
@@ -695,4 +695,31 @@ test('Reserve appliances fit at floor level; only the 140 L fridge fits beneath 
   assert.equal(moved.x, 1);
   assert.equal(moved.y, .9415);
   assert.equal(context.resolveSurfaceAttachments([moved])[0].surfaceHostId, null);
+});
+
+test('A shallow U stand can use either side wall, and carpet extends only into an open aisle', () => {
+  const context = collisionContext();
+  Object.assign(context, { signatureArchCenterZ: .25, signatureArchFootprintOverflow: .5 });
+  for (const name of ['signatureArchFootprintLocalZ', 'signatureArchFootprintWorldCenter', 'signatureArchFootprintDimensions']) loadFunction(name, context);
+  const model = { ...arch, label: 'Arche Signature 2m', dimensions: { size: [1.1, 3.64, 2.52] } };
+  const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} / ${expected}`);
+  const width = 5, depth = 2.2;
+  assert.equal(context.signatureArchFitsWall(model, 'back', width, depth, 'u'), false);
+  for (const side of ['left', 'right']) {
+    assert.equal(context.signatureArchFitsWall(model, side, width, depth, 'u'), true);
+    assert.equal(context.signatureArchFitsWall(model, side, 2.6, depth, 'u'), false, 'Opposite wall must not be crossed');
+    const onOpenSide = context.placeSignatureArchOnWall(model, side, [], width, depth, side);
+    const openStrip = context.signatureArchFootprintDimensions(onOpenSide, depth, width, false, side);
+    const worldOpen = context.signatureArchFootprintWorldCenter(onOpenSide, openStrip.centerX, openStrip.centerZ);
+    close(openStrip.depth, width + .5);
+    close(worldOpen.x, side === 'left' ? .25 : -.25);
+    const inU = context.placeSignatureArchOnWall({ ...model, z: depth / 2 }, side, [], width, depth, 'u');
+    const uStrip = context.signatureArchFootprintDimensions(inU, depth, width, false, 'u');
+    const worldU = context.signatureArchFootprintWorldCenter(inU, uStrip.centerX, uStrip.centerZ);
+    close(uStrip.depth, width);
+    close(worldU.z + uStrip.width / 2, depth / 2 + .5);
+    const raisedStrip = context.signatureArchFootprintDimensions(inU, depth, width, true, 'u');
+    close(raisedStrip.width, 1.1);
+    close(raisedStrip.depth, width);
+  }
 });

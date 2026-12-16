@@ -751,6 +751,7 @@ test('a missing reserve surface cannot create reinforcement at the scene origin'
 
 test('the BAT uses the moved reserve and refreshes the TV surface from its current walls', () => {
   const { api } = runtime();
+  api.resolveSurfaceAttachments = (items) => items;
   api.sceneLightingOptions = sceneLightingOptions;
   api.resolveSpotWallAttachments = (items) => items;
   api.resolveHorizontalLedWallPlacements = (items) => items;

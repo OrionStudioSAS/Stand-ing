@@ -65,6 +65,8 @@ function Test() {
     <button onClick={() => { setScene({ ...window.lightingLoaded, options:{ledRailsEnabled:false,autoSpotsRule:null}, source_payload:row.source_payload }); setRevision(n => n + 1); }}>Ancienne scène directe</button>
     <button onClick={() => { window.savedLightingScene = null; setScene(compressedScene); setRevision(n => n + 1); }}>Scène réduite</button>
     <button onClick={() => { setScene(window.signatureFromPreset); setRevision(n => n + 1); }}>Arche incluse du pack</button>
+    <button onClick={() => { window.savedLightingScene = null; setScene({ ...window.signatureFromPreset, dimensions: { width: 6, depth: 2.2 } }); setRevision(n => n + 1); }}>U peu profond</button>
+    <button onClick={() => { window.savedLightingScene = null; setScene({ ...window.signatureFromPreset, layout: 'left' }); setRevision(n => n + 1); }}>Mur gauche ouvert</button>
     <button onClick={() => { window.savedLightingScene = null; setScene(window.signatureWithoutArch); setRevision(n => n + 1); }}>Signature sans arche</button>
     <button onClick={() => { window.savedLightingScene = null; setScene(dbSceneToScene(legacyEquipe)); setRevision(n => n + 1); }}>Ancien Équipé</button>
   </div><ConfiguratorApp key={revision} initialScene={scene} isAdminViewer /></>;
@@ -90,6 +92,8 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
             if (node.userData.itemId === 'preset-included-arch') {
               window.renderedArchDirection = node.localToWorld(new Vector3(0, 0, 1))
                 .sub(node.localToWorld(new Vector3())).x;
+              const carpet = node.children.find(child => child.geometry?.type === 'PlaneGeometry');
+              window.renderedArchCarpetDepth = carpet?.geometry.parameters.height;
             }
             if (!node.userData.itemId?.startsWith('auto-spot-')) return;
             let model = false;
@@ -180,6 +184,19 @@ try {
   await page.getByRole('button', { name: 'Recharger test', exact: true }).click();
   await page.waitForFunction(() => window.lightingState.items.some(item => item.options?.signatureArchWall === 'right' && item.rotation === -90));
   assert.equal(await page.evaluate(() => window.lightingAdminItems(window.savedLightingScene).find(item => item.options?.signatureArchWall === 'right').rotation), -90);
+  await page.getByRole('button', { name: 'U peu profond' }).click();
+  await page.getByRole('button', { name: 'Arche', exact: true }).click();
+  assert.equal(await wallSelector.getByRole('button', { name: 'Fond', exact: true }).isDisabled(), true);
+  for (const [label, side] of [['Gauche', 'left'], ['Droite', 'right']]) {
+    const button = wallSelector.getByRole('button', { name: label, exact: true });
+    assert.equal(await button.isEnabled(), true);
+    await button.click();
+    await page.waitForFunction(side => window.lightingState.items.some(item => item.options?.signatureArchWall === side), side);
+  }
+  await page.getByRole('button', { name: 'Mur gauche ouvert' }).click();
+  await page.getByRole('button', { name: 'Arche', exact: true }).click();
+  await wallSelector.getByRole('button', { name: 'Gauche', exact: true }).click();
+  await page.waitForFunction(() => window.lightingState.items.some(item => item.options?.signatureArchWall === 'left') && window.renderedArchCarpetDepth === 6.5);
   await page.getByRole('button', { name: 'Signature sans arche' }).click();
   await page.waitForFunction(type => window.lightingState?.items.some(item => item.type === type)
     && window.savedLightingScene?.options.signaturePresetArchInitialized, archType);

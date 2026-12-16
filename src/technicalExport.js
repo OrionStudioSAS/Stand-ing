@@ -771,7 +771,11 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     { a: { x: planX, y: planY - 66 }, b: { x: planX + planW, y: planY - 66 }, label: dimensionMm(width), offset: 0, fontSize: 15 },
     { a: { x: planX - 64, y: sideDimensionEndY }, b: { x: planX - 64, y: sideDimensionStartY }, label: sideDimensionLabel, offset: 0, fontSize: 15 },
   ];
-  const frontOverflow = floor.signature && floor.footprints?.some((footprint) => !footprint.rotation) ? Math.max(0, depth + .5 - floorDepth) * scale : 0;
+  const frontOverflow = floor.signature ? (floor.footprints || []).reduce((overflow, footprint) => {
+    const angle = Number(footprint.rotation || 0) * Math.PI / 180;
+    const front = Number(footprint.z || 0) + (Math.abs(Math.sin(angle)) * footprint.width + Math.abs(Math.cos(angle)) * footprint.depth) / 2;
+    return Math.max(overflow, (front + depth / 2 - floorDepth) * scale);
+  }, 0) : 0;
   const aisleBaseline = print ? technicalFrontPage.gallery.y - 24 : 0;
   const aisleArea = planAisleDimensionArea(planEdges, frontOverflow, aisleBaseline, documentInfo);
   layoutTechnicalDimensions(dimensions, planEdges, dimensionArea, fixedDimensions, [aisleArea])

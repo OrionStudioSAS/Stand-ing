@@ -1862,7 +1862,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const thickFootprintArea = isSignatureStand
     ? (selectedTechnicalFloor
       ? technicalFloorFootprints.reduce((total, rect) => total + (rect.maxX - rect.minX) * (rect.maxZ - rect.minZ), 0)
-      : signatureArchItems.reduce((total, item) => total + signatureArchFootprintDimensions(item, depth, width).area, 0))
+      : signatureArchItems.reduce((total, item) => total + signatureArchFootprintDimensions(item, depth, width, false, layout).area, 0))
     : genericCarpetFootprintEnabled ? carpetFootprintAreaM2() : 0;
 
   const scenePricing = useMemo(() => calculateScenePricing({
@@ -2591,7 +2591,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
 
   const selectSignatureArchVariant = (entry) => {
     const side = signatureArchItem?.options?.signatureArchWall;
-    if (readOnly || !isSignatureStand || !entry || !signatureArchFitsDepth(entry, side ? width : depth) || blockAssetPlacement(entry)) return;
+    if (readOnly || !isSignatureStand || !entry || blockAssetPlacement(entry)) return;
     const activeItem = signatureArchItem;
     const color = signatureArchColor || selectedCarpetFootprintColor;
     const colorOptions = signatureArchColorOptions(color);
@@ -2636,9 +2636,15 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       };
       const withoutArches = current.filter((item) => !isSignatureArchItem(item));
       const blockers = [...withoutArches, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems];
-      const placed = side
-        ? placeSignatureArchAlongSide({ ...nextItem, z: currentArch?.z }, side, blockers, width, depth, layout)
-        : placeSignatureArchAgainstBackWall(nextItem, blockers, width, depth);
+      const preferredWall = side || 'back';
+      const order = [preferredWall, ...availableWalls(layout).map(wall => wall.id).filter(wall => wall !== preferredWall)];
+      const target = signatureArchFitsWall(nextItem, preferredWall, width, depth, layout) ? [preferredWall] : order;
+      let placed;
+      for (const wall of target) {
+        placed = placeSignatureArchOnWall(wall === 'back' ? nextItem : { ...nextItem, z: side ? currentArch?.z : 0 },
+          wall, blockers, width, depth, layout);
+        if (placed) break;
+      }
       if (!placed) {
         failedPlacement = true;
         return current;
@@ -2657,10 +2663,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     if (readOnly || !signatureArchItem) return;
     const item = signatureArchItem;
     const blockers = visibleSceneItems.filter((other) => other.id !== item.id);
-    const candidate = { ...item, options: { ...item.options, signatureArchWall: wall === 'back' ? undefined : wall } };
-    const placed = wall === 'back'
-      ? placeSignatureArchAgainstBackWall({ ...candidate, x: 0 }, blockers, width, depth)
-      : placeSignatureArchAlongSide({ ...candidate, z: 0 }, wall, blockers, width, depth, layout);
+    const placed = placeSignatureArchOnWall(wall === 'back' ? { ...item, x: 0 } : { ...item, z: 0 }, wall, blockers, width, depth, layout);
     if (!placed) {
       showPlacementMessage(tr("Pas assez de place pour installer l’arche sur ce mur."));
       return;
@@ -2687,10 +2690,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   };
 
   useEffect(() => {
-    if (readOnly || !isSignatureStand || !objectBankLoaded || !signatureArchItem || signatureArchFitsDepth(signatureArchItem, signatureArchItem.options?.signatureArchWall ? width : depth)) return;
+    if (readOnly || !isSignatureStand || !objectBankLoaded || !signatureArchItem
+      || availableWalls(layout).some(wall => signatureArchFitsWall(signatureArchItem, wall.id, width, depth, layout))) return;
     const replacement = signatureArchChoice(signatureArchEntries, 2, signatureArchVariant(signatureArchItem).lighting, isSignatureLedArch(signatureArchItem));
-    if (replacement && signatureArchFitsDepth(replacement, signatureArchItem.options?.signatureArchWall ? width : depth)) selectSignatureArchVariant(replacement);
-  }, [width, depth, readOnly, isSignatureStand, objectBankLoaded, signatureArchItem?.type, signatureArchEntries]);
+    if (replacement && availableWalls(layout).some(wall => signatureArchFitsWall(replacement, wall.id, width, depth, layout))) selectSignatureArchVariant(replacement);
+  }, [width, depth, layout, readOnly, isSignatureStand, objectBankLoaded, signatureArchItem?.type, signatureArchEntries]);
 
   const moveDraggedItem = (point) => {
     if (readOnly || !draggingId) return;
@@ -2730,8 +2734,9 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const addItem = (entry, options = {}, quantity = 1) => {
     if (readOnly || blockAssetPlacement(entry)) return;
     if (addRailsToLedPlan(entry, quantity)) return;
-    if (isSignatureStand && isSignatureArchItem(entry) && !signatureArchFitsDepth(entry, depth)) {
-      showPlacementMessage(`Cette arche nécessite au moins ${signatureArchRequiredDepth(entry).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur.`);
+    const signatureArch = isSignatureStand && isSignatureArchItem(entry);
+    if (signatureArch && !availableWalls(layout).some(wall => signatureArchFitsWall(entry, wall.id, width, depth, layout))) {
+      showPlacementMessage(tr("Pas assez de place pour installer l’arche sur ce mur."));
       return;
     }
     const duplicateHeadSide = duplicatePartitionHeadSide(entry, [...visibleSceneItems, ...automaticPartitionHeadItems]);
@@ -2749,7 +2754,9 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
           ...makeItem(entry.type, width, depth, layout, entry),
           options: { ...(options || {}) },
         };
-        const placed = placeItemInFreeSpot(item, [...next, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems], width, depth, layout, genericCarpetFootprintEnabled);
+        const blockers = [...next, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems];
+        const placed = signatureArch ? placeSignatureArchOnAvailableWall(item, blockers, width, depth, layout)
+          : placeItemInFreeSpot(item, blockers, width, depth, layout, genericCarpetFootprintEnabled);
         if (!placed) break;
         placedCount += 1;
         lastPlacedId = placed.id;
@@ -3480,7 +3487,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
             counterColorCatalog={objectBank}
             counterUploadState={itemOptionState}
             isSignatureStand={isSignatureStand}
-            signatureArchItems={signatureArchItems}
+            signatureArchItems={signatureArchItem ? [signatureArchItem] : []}
             signatureArchEntries={signatureArchEntries}
             signatureArchWalls={availableWalls(layout)}
             signatureArchStandWidth={width}
@@ -5171,10 +5178,15 @@ function SignatureArchWallChoice({ item, walls, width, depth, disabled = false, 
   const tr = useUiText();
   if (!item || walls.length < 2) return null;
   const wall = item.options?.signatureArchWall || 'back';
+  const layout = walls.length === 3 ? 'u' : walls.find(candidate => candidate.id !== 'back')?.id || 'back';
   return <fieldset className="signature-arch-choice-group signature-arch-wall-choice">
     <legend>{tr("Mur de l’arche")}</legend>
-    <div>{walls.map(({ id, label }) => <button key={id} type="button" disabled={disabled || !signatureArchFitsDepth(item, id === 'back' ? depth : width)}
-      className={id === wall ? 'active' : ''} aria-pressed={id === wall} onClick={() => onChange?.(id)}>{tr(label)}</button>)}</div>
+    <div>{walls.map(({ id, label }) => {
+      const fits = signatureArchFitsWall(item, id, width, depth, layout);
+      return <button key={id} type="button" disabled={disabled || !fits}
+        title={fits ? undefined : tr("Pas assez de place pour installer l’arche sur ce mur.")}
+        className={id === wall ? 'active' : ''} aria-pressed={id === wall} onClick={() => onChange?.(id)}>{tr(label)}</button>;
+    })}</div>
   </fieldset>;
 }
 
@@ -5182,7 +5194,12 @@ function SignatureArchOptionCard({ standDepth = Infinity, standWidth = 0, walls 
   const tr = useUiText();
   const selectedItem = items[0] || null;
   const selectedWall = selectedItem?.options?.signatureArchWall || 'back';
-  const availableSpan = selectedWall === 'back' ? standDepth : standWidth;
+  const layout = walls.length === 3 ? 'u' : walls.find(wall => wall.id !== 'back')?.id || 'back';
+  const candidateWalls = walls.length ? walls : [{ id: 'back' }];
+  const currentWallFits = selectedItem && signatureArchFitsWall(selectedItem, selectedWall, standWidth, standDepth, layout);
+  const fits = entry => Boolean(entry && (currentWallFits
+    ? signatureArchFitsWall(entry, selectedWall, standWidth, standDepth, layout)
+    : candidateWalls.some(wall => signatureArchFitsWall(entry, wall.id, standWidth, standDepth, layout))));
   const selectedType = selectedItem?.options?.signatureArchVariantType || selectedItem?.type || '';
   const selectedEntry = entries.find((entry) => entry.type === selectedType) || selectedItem || entries[0];
   const selectedVariant = signatureArchVariant(selectedEntry);
@@ -5190,7 +5207,8 @@ function SignatureArchOptionCard({ standDepth = Infinity, standWidth = 0, walls 
   const ledEntry = signatureArchChoice(entries, selectedVariant.size, selectedVariant.lighting, !ledWall);
   const busy = disabled || Boolean(uploadState?.uploading);
 
-  if (Number(availableSpan) < signatureArchMinimumDepth(2)) return (
+  if (Number(standDepth) < signatureArchMinimumDepth(2)
+    && ![selectedItem, ...entries].some(entry => entry && candidateWalls.some(wall => signatureArchFitsWall(entry, wall.id, standWidth, standDepth, layout)))) return (
     <div className="signature-arch-unavailable">
       <div className="signature-arch-space-notice" role="status">
         <span><Ban size={15} /></span>
@@ -5222,7 +5240,7 @@ function SignatureArchOptionCard({ standDepth = Infinity, standWidth = 0, walls 
             <div>
               {[2, 3].map((size) => {
                 const entry = signatureArchChoice(entries, size, selectedVariant.lighting, ledWall);
-                const unavailable = !entry || !signatureArchFitsDepth(entry, availableSpan);
+                const unavailable = !fits(entry);
                 const active = Boolean(selectedItem) && !unavailable && selectedVariant.size === size;
                 return <button key={size} type="button" className={unavailable ? 'unavailable' : active ? 'active' : ''}
                   aria-pressed={active} title={tr(unavailable ? (!entry ? 'Cette variante n’est pas configurée pour ce pack' : `Disponible à partir de ${signatureArchRequiredDepth(entry).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} m de profondeur`) : undefined)} disabled={busy || unavailable} onClick={() => onVariantChange?.(entry)}>
@@ -5238,7 +5256,7 @@ function SignatureArchOptionCard({ standDepth = Infinity, standWidth = 0, walls 
                 const entry = signatureArchChoice(entries, selectedVariant.size, lighting, ledWall);
                 const active = selectedVariant.lighting === lighting;
                 return <button key={lighting} type="button" className={active ? 'active' : ''}
-                  aria-pressed={active} disabled={busy || !entry || !signatureArchFitsDepth(entry, availableSpan)} onClick={() => onVariantChange?.(entry)}>
+                  aria-pressed={active} disabled={busy || !fits(entry)} onClick={() => onVariantChange?.(entry)}>
                   <span className="signature-arch-lighting-image"><img src={`/images/signature/arche-${lighting}.png`} alt="" />{active && <i><Check size={13} strokeWidth={3} /></i>}</span>
                   <strong>{tr(lighting === 'spot' ? 'Spot' : 'Suspension')}</strong>
                 </button>;
@@ -5251,7 +5269,7 @@ function SignatureArchOptionCard({ standDepth = Infinity, standWidth = 0, walls 
       <section className="signature-arch-led-option">
         <strong>{tr("Option")}</strong>
         <div className="signature-arch-led-panel">
-          <button type="button" role="switch" aria-label={tr("Mur LED")} aria-checked={ledWall} disabled={busy || !selectedItem || !ledEntry || !signatureArchFitsDepth(ledEntry, availableSpan)} onClick={() => onVariantChange?.(ledEntry)}>
+          <button type="button" role="switch" aria-label={tr("Mur LED")} aria-checked={ledWall} disabled={busy || !selectedItem || !fits(ledEntry)} onClick={() => onVariantChange?.(ledEntry)}>
             <img src="/images/signature/arche-mur-led.png" alt="" />
             <strong>{tr("Mur LED")}</strong><span className="arch-badge">+ 2 570 €</span>
             <span className="signature-arch-led-toggle" aria-hidden="true"><i /></span>
@@ -8403,11 +8421,30 @@ function signatureArchSidePose(item, side, width, depth, layout) {
   };
 }
 
+function signatureArchFitsWall(item, wall, width, depth, layout) {
+  return wall === 'back' ? signatureArchFitsDepth(item, depth)
+    : Boolean(signatureArchSidePose(item, wall, width, depth, layout));
+}
+
+function placeSignatureArchOnWall(item, wall, blockers, width, depth, layout) {
+  const candidate = { ...item, options: { ...item.options, signatureArchWall: wall === 'back' ? undefined : wall } };
+  return wall === 'back' ? placeSignatureArchAgainstBackWall(candidate, blockers, width, depth)
+    : placeSignatureArchAlongSide(candidate, wall, blockers, width, depth, layout);
+}
+
+function placeSignatureArchOnAvailableWall(item, blockers, width, depth, layout) {
+  for (const { id } of availableWalls(layout)) {
+    const placed = placeSignatureArchOnWall(id === 'back' ? item : { ...item, z: 0 }, id, blockers, width, depth, layout);
+    if (placed) return placed;
+  }
+  return null;
+}
+
 function placeSignatureArchAlongSide(item, side, blockers, width, depth, layout) {
   const preferred = signatureArchSidePose(item, side, width, depth, layout);
   if (!preferred) return null;
   const positions = [preferred.z, -depth / 2, depth / 2];
-  for (let z = -depth / 2; z < depth / 2; z += signatureArchPlacementStep) positions.push(z);
+  for (let z = -depth / 2; z < depth / 2; z += .05) positions.push(z);
   for (const z of positions.sort((a, b) => Math.abs(a - preferred.z) - Math.abs(b - preferred.z))) {
     const candidate = { ...item, ...signatureArchSidePose({ ...item, z }, side, width, depth, layout) };
     if (!collidesWithScene(candidate, blockers, item.id, width, depth)) return candidate;
@@ -8463,10 +8500,10 @@ function initialSignatureArchPlacement(scene, items, entries, width, depth, layo
   if (options.signaturePresetArchInitialized || items.some(isSignatureArchItem)) return null;
   // If the generated scene has no preset row, create the same standard arch as the step-2 control.
   const entry = signatureArchChoice(entries, 2, 'spot') || signatureArchChoice(entries, 2, 'suspension');
-  if (!entry || !signatureArchFitsDepth(entry, depth)) return null;
-  const item = { ...makeItem(entry.type, width, depth, layout, entry), id: 'signature-initial-arch', included: true, priceMode: 'included' };
-  return placeSignatureArchAgainstBackWall({ ...item, options: { ...colors, signatureBaseKey: 'arche' } },
-    [...items, ...blockers], width, depth);
+  if (!entry) return null;
+  const item = { ...makeItem(entry.type, width, depth, layout, entry), id: 'signature-initial-arch', included: true, priceMode: 'included',
+    options: { ...colors, signatureBaseKey: 'arche' } };
+  return placeSignatureArchOnAvailableWall(item, [...items, ...blockers], width, depth, layout);
 }
 
 function itemTextureSlots(item = {}) {
@@ -14265,28 +14302,31 @@ function PresetSceneEditor({ salon, offer, preset, assets, initialDraft, onDraft
       updateItem(draggingId, { x: point.x });
       return;
     }
+    if (isSignaturePack && isSignatureArchItem(dragged)) {
+      const next = dragSignatureArch(dragged, point, previewItems, width, depth, layout);
+      if (next !== dragged) setItems(current => current.map(item => item.id === dragged.id ? next : item));
+      return;
+    }
     updateItem(draggingId, floorDragPatch(point, dragged, width, depth, layout, !isSignaturePack));
   };
 
   const presetArch = isSignaturePack ? previewItems.find(isSignatureArchItem) : null;
   const choosePresetArchWall = (wall) => {
     if (!presetArch) return;
-    const candidate = { ...presetArch, options: { ...presetArch.options, signatureArchWall: wall === 'back' ? undefined : wall } };
-    const blockers = previewItems.filter((item) => item.id !== candidate.id);
-    const placed = wall === 'back'
-      ? placeSignatureArchAgainstBackWall({ ...candidate, x: 0 }, blockers, width, depth)
-      : placeSignatureArchAlongSide({ ...candidate, z: 0 }, wall, blockers, width, depth, layout);
+    const blockers = previewItems.filter((item) => item.id !== presetArch.id);
+    const placed = placeSignatureArchOnWall(wall === 'back' ? { ...presetArch, x: 0 } : { ...presetArch, z: 0 }, wall, blockers, width, depth, layout);
     if (!placed) {
       setObjectFeedback("Pas assez de place pour installer l’arche sur ce mur.");
       return;
     }
     setObjectFeedback('');
-    setItems((current) => current.map((item) => item.id === candidate.id ? placed : item));
+    setItems((current) => current.map((item) => item.id === presetArch.id ? placed : item));
   };
 
   const addItem = (entry) => {
-    const item = makeItem(entry.type, width, depth, layout, entry);
-    const placed = placeItemInFreeSpot({ ...item, label: entry.label }, previewItems, width, depth, layout, !isSignaturePack);
+    const item = { ...makeItem(entry.type, width, depth, layout, entry), label: entry.label };
+    const placed = isSignaturePack && isSignatureArchItem(item) ? placeSignatureArchOnAvailableWall(item, previewItems, width, depth, layout)
+      : placeItemInFreeSpot(item, previewItems, width, depth, layout, !isSignaturePack);
     if (!placed) { setObjectFeedback('Pas de place disponible pour cet objet. Déplace les objets ou agrandis la scène.'); return; }
     setObjectFeedback('');
     setItems((current) => [...current, placed]);
@@ -14539,10 +14579,9 @@ function PresetPlanView({ width, depth, layout, items, editableIds, selectedId, 
       <rect x={left} y={top} width={width * scale} height={depth * scale} fill={colorHex(carpetColor, '#e2e5e9')} opacity="0.65" />
       {footprintEnabled && <rect x={left + (footprint.minX + width / 2) * scale} y={top + (footprint.minZ + depth / 2) * scale} width={(footprint.maxX - footprint.minX) * scale} height={(footprint.maxZ - footprint.minZ) * scale} fill={colorHex(footprintColor)} />}
       {items.filter(isSignatureArchItem).map((item) => {
-        const bounds = itemGroupBounds(item);
-        const stripDepth = signatureArchFootprintDimensions(item, depth, width).depth;
+        const strip = signatureArchFootprintDimensions(item, depth, width, false, layout);
         return <g key={`footprint-${item.id}`} pointerEvents="none" transform={`translate(${left + (Number(item.x || 0) + width / 2) * scale}, ${top + (Number(item.z || 0) + depth / 2) * scale}) rotate(${-Number(item.rotation || 0)})`}>
-          <rect aria-label="Empreinte moquette de l'arche" x={bounds.minX * scale} y={(signatureArchFootprintLocalZ(item) - stripDepth / 2) * scale} width={bounds.width * scale} height={stripDepth * scale} fill={item.options?.signatureArchColorHex || '#bebebe'} />
+          <rect aria-label="Empreinte moquette de l'arche" x={(strip.centerX - strip.width / 2) * scale} y={(strip.centerZ - strip.depth / 2) * scale} width={strip.width * scale} height={strip.depth * scale} fill={item.options?.signatureArchColorHex || '#bebebe'} />
         </g>;
       })}
       {availableWalls(layout).map((wall) => <line key={wall.id} x1={wall.id === 'right' ? left + width * scale : left} y1={top} x2={wall.id === 'back' || wall.id === 'right' ? left + width * scale : left} y2={wall.id === 'back' ? top : top + depth * scale} stroke="#9ca3af" strokeWidth="8" />)}
@@ -18820,9 +18859,8 @@ function withTechnicalOptionsMarker(items = [], scene = {}, catalogEntries = [])
         footprints: items.filter(isSignatureArchItem).map((item) => {
           // On a technical floor the arch footprint stays inside the stand (no aisle overflow).
           const contained = Boolean(options.technicalFloorType);
-          const footprint = signatureArchFootprintDimensions(item, depth, width, contained);
-          const localZ = contained && !item.options?.signatureArchWall ? -Number(item.z || 0) : signatureArchFootprintLocalZ(item);
-          const center = signatureArchFootprintWorldCenter(item, footprint.centerX, localZ);
+          const footprint = signatureArchFootprintDimensions(item, depth, width, contained, scene.layout);
+          const center = signatureArchFootprintWorldCenter(item, footprint.centerX, footprint.centerZ);
           return {
             width: footprint.width, depth: footprint.depth, ...center,
             rotation: Number(item.rotation || 0),
@@ -19357,9 +19395,9 @@ function technicalFloorFootprintRects(archItems = [], { width, depth, layout, fl
   const bounds = technicalFloorSlabBounds(width, sceneFloorDepth(layout, depth), layout, technicalFloorTrimAllowed(floor, trimType));
   const floorCenterZ = sceneFloorCenterZ(layout);
   return archItems.map((item) => {
-    const footprint = signatureArchFootprintDimensions(item, depth, width, true);
+    const footprint = signatureArchFootprintDimensions(item, depth, width, true, layout);
     const lateral = Boolean(item.options?.signatureArchWall);
-    const center = signatureArchFootprintWorldCenter(item, footprint.centerX, signatureArchFootprintLocalZ(item));
+    const center = signatureArchFootprintWorldCenter(item, footprint.centerX, footprint.centerZ);
     const centerX = center.x;
     const centerZ = center.z - floorCenterZ;
     const rect = {
@@ -24865,6 +24903,7 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
           items={items}
           width={width}
           depth={depth}
+          layout={layout}
           selected={item.id === selectedId}
           hovered={item.id === hoveredId}
           dragging={item.id === draggingId}
@@ -24923,7 +24962,7 @@ function StandScene({ width, depth, height, layout, animationReady = true, items
       {departures.map((item) => (
         <SceneAssembly key={`departing-${item.id}`} phase="departure" onComplete={() => finishDeparture(item.id)}>
           <Suspense fallback={null}>
-            <SceneItem item={item} items={items} width={width} depth={depth} visualContext={itemVisualContext} />
+            <SceneItem item={item} items={items} width={width} depth={depth} layout={layout} visualContext={itemVisualContext} />
           </Suspense>
         </SceneAssembly>
       ))}
@@ -26171,22 +26210,45 @@ function Baseboard({ position, size }) {
   );
 }
 
-function signatureArchFootprintDimensions(item, standDepth = 0, standWidth = 0, contained = false) {
+function signatureArchFootprintDimensions(item, standDepth = 0, standWidth = 0, contained = false, layout = 'u') {
   const bounds = itemGroupBounds(item);
-  const width = Math.max(0.1, Number(bounds.width || itemDefaultSize(item)?.[0] || 1));
-  const depth = Math.max(0.1, item.options?.signatureArchWall ? standWidth : Number(standDepth || 0) + (contained ? 0 : signatureArchFootprintOverflow));
-  return { width, depth, area: width * depth, centerX: Number(bounds.centerX || 0) };
+  const localWidth = Math.max(.1, Number(bounds.width || itemDefaultSize(item)?.[0] || 1));
+  const side = item.options?.signatureArchWall;
+  const overflow = !contained ? signatureArchFootprintOverflow : 0;
+  let centerX = Number(bounds.centerX || 0);
+  let centerZ = signatureArchFootprintLocalZ(item);
+  let width = localWidth;
+  let depth = standDepth + overflow;
+  if (side) {
+    const opposite = side === 'left' ? 'right' : 'left';
+    const oppositeOpen = !availableWalls(layout).some(wall => wall.id === opposite);
+    depth = standWidth + (oppositeOpen ? overflow : 0);
+    if (oppositeOpen) centerZ += overflow / 2;
+    else if (overflow) {
+      // A U stand has no lateral aisle. Extend the carpet only where it reaches the open front.
+      const direction = side === 'left' ? -1 : 1;
+      const frontEdge = Number(item.z || 0) + direction * centerX + localWidth / 2;
+      if (frontEdge >= standDepth / 2 - .01) {
+        width += overflow;
+        centerX += direction * overflow / 2;
+      }
+    }
+  } else if (contained) {
+    centerZ = -Number(item.z || 0);
+  }
+  depth = Math.max(.1, Number(depth || 0));
+  return { width, depth, area: width * depth, centerX, centerZ };
 }
 
-function SignatureArchFootprint({ item, standDepth = 0, standWidth = 0 }) {
-  const { width, depth, centerX } = signatureArchFootprintDimensions(item, standDepth, standWidth);
+function SignatureArchFootprint({ item, standDepth = 0, standWidth = 0, layout }) {
+  const { width, depth, centerX, centerZ } = signatureArchFootprintDimensions(item, standDepth, standWidth, false, layout);
   const imageUrl = item?.options?.signatureArchColorImage || '';
   const texture = useRepeatedTexture(imageUrl, width, depth);
   const color = item?.options?.signatureArchColorHex || '#bebebe';
   const y = 0.014 - floorItemBaseY(item);
 
   return (
-    <mesh receiveShadow raycast={() => null} position={[centerX, y, signatureArchFootprintLocalZ(item)]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+    <mesh receiveShadow raycast={() => null} position={[centerX, y, centerZ]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
       <planeGeometry args={[width, depth]} />
       <meshStandardMaterial color={texture ? '#ffffff' : color} map={texture || null} roughness={0.88} allowOverride={false} />
     </mesh>
@@ -26202,12 +26264,12 @@ function standSceneEvents(state) {
   })) };
 }
 
-function SceneItem({ item, items = [], selected, hovered, dragging, width, depth, onSelect, onHover, onDragStart, onDragEnd, onDragMove, visualContext }) {
+function SceneItem({ item, items = [], selected, hovered, dragging, width, depth, layout, onSelect, onHover, onDragStart, onDragEnd, onDragMove, visualContext }) {
   const rotationY = (item.rotation * Math.PI) / 180;
   const spinning = itemTurntableActive(item);
   const rotationRef = useTurntableRotation(rotationY, spinning);
   if (isWallItem(item)) return <WallMountedItem item={item} items={items} width={width} depth={depth} selected={selected} hovered={hovered} dragging={dragging} onSelect={onSelect} onHover={onHover} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragMove={onDragMove} visualContext={visualContext} />;
-  if (item.isGroup) return <GroupedSceneItem item={item} selected={selected} hovered={hovered} dragging={dragging} rotationY={rotationY} standDepth={depth} standWidth={width} onSelect={onSelect} onHover={onHover} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragMove={onDragMove} visualContext={visualContext} />;
+  if (item.isGroup) return <GroupedSceneItem item={item} selected={selected} hovered={hovered} dragging={dragging} rotationY={rotationY} standDepth={depth} standWidth={width} layout={layout} onSelect={onSelect} onHover={onHover} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragMove={onDragMove} visualContext={visualContext} />;
   return (
     <group
       ref={rotationRef}
@@ -26223,13 +26285,13 @@ function SceneItem({ item, items = [], selected, hovered, dragging, width, depth
         if (dragging) onDragMove(event);
       }}
     >
-      {isSignatureArchItem(item) && !visualContext?.technicalFloorActive && <SignatureArchFootprint item={item} standDepth={depth} standWidth={width} />}
+      {isSignatureArchItem(item) && !visualContext?.technicalFloorActive && <SignatureArchFootprint item={item} standDepth={depth} standWidth={width} layout={layout} />}
       <SceneItemContent item={item} selected={selected} hovered={hovered} dragging={dragging} visualContext={visualContext} />
     </group>
   );
 }
 
-function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standDepth = 0, standWidth = 0, onSelect, onHover, onDragStart, onDragEnd, onDragMove, visualContext }) {
+function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standDepth = 0, standWidth = 0, layout, onSelect, onHover, onDragStart, onDragEnd, onDragMove, visualContext }) {
   const groupBounds = itemGroupBounds(item);
   const spinning = itemTurntableActive(item);
   const rotationRef = useTurntableRotation(rotationY, spinning);
@@ -26253,7 +26315,7 @@ function GroupedSceneItem({ item, selected, hovered, dragging, rotationY, standD
         if (dragging) onDragMove(event);
       }}
     >
-      {isSignatureArchItem(item) && !visualContext?.technicalFloorActive && <SignatureArchFootprint item={item} standDepth={standDepth} standWidth={standWidth} />}
+      {isSignatureArchItem(item) && !visualContext?.technicalFloorActive && <SignatureArchFootprint item={item} standDepth={standDepth} standWidth={standWidth} layout={layout} />}
       {item.children?.map((child) => (
         <group key={child.id} position={[child.x || 0, groupChildRenderY(child), child.z || 0]} rotation={[0, ((child.rotation || 0) * Math.PI) / 180, 0]}>
           <SceneItemContent item={reserveDoorWithCover(reserveChildWithFinish(child, item, isReserveSceneItem(item) ? visualContext?.reserveFinish : null, structure), item, visualContext?.wallCovers, structure)} selected={false} hovered={hovered} dragging={dragging} visualContext={visualContext} />
