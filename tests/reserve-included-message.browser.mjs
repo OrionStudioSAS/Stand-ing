@@ -15,7 +15,7 @@ try{
  await server.listen();browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__reserve-message__`);
  await page.waitForFunction(()=>window.messageReserveItems?.length===1&&window.messageReserveItems[0].options.unitPrice===222);
  await page.getByRole('button',{name:'Réserve',exact:true}).click();
- const formula=page.locator('.formula-included-box');assert.equal(await formula.getByText('Chaque réserve est équipée de 3 étagères, un miroir, une multiprise et une patère.',{exact:true}).isVisible(),true);
+ const formula=page.locator('.formula-included-box');assert.equal(await formula.getByText('Chaque réserve est équipée de 3 étagères, un miroir, une multiprise, une patère et une corbeille.',{exact:true}).isVisible(),true);
  assert.doesNotMatch(await formula.innerText(),/Aucune réserve|réserve blanche|2 étagères/);
  const base=page.locator('.reserve-choice-card').filter({hasText:/1 m²/});assert.equal(await base.locator('.reserve-choice-price').innerText(),'Inclus');
  assert.equal(await page.evaluate(()=>window.messageReserveRule.chargeIncluded),true,'Allowance mode still retains its existing accounting rule');

@@ -55,7 +55,7 @@ function collisionContext() {
     'smclPartitionHeadPlacementBounds', 'siaePartitionHeadPlacementBounds', 'itemPlacementBoundsOverride', 'itemGroupBounds',
     'childrenBounds', 'itemGroupSize', 'rotatePoint', 'itemPlacementBounds',
     'itemHardCollisionBox', 'boxesOverlap', 'itemCollisionEnabled', 'itemCollisionBox',
-    'signatureArchTotemCollisionBox', 'collidesWithReserveProtectedArea', 'isReserveBinItem', 'reserveInteriorItemFits', 'isReserveInteriorItem', 'isReserveDoorChild', 'isCountertopAccessory', 'floorItemBaseY',
+    'signatureArchTotemCollisionBox', 'collidesWithReserveProtectedArea', 'isReserveBinItem', 'reserveInteriorItemFits', 'isTallReserveFridge', 'tallFridgeBlockedByReserve', 'isReserveInteriorItem', 'isReserveDoorChild', 'isCountertopAccessory', 'floorItemBaseY',
     'hasReserveShelfHeightSeparation', 'isOpenReserveShelf', 'reserveShelfIntersects', 'reserveShelfGeometry',
     'wallMountedNormalOffset', 'wallMountedItemRotation', 'screenWorldPosition',
     'wallItemAxisBounds', 'wallItemMetrics', 'wallItemCollisionBox',

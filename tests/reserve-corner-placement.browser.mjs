@@ -105,10 +105,8 @@ try {
       const [reserve] = api.makeAutomaticReserveItems(rule, '', catalog, width, depth, 'back', 'Équipé');
       const bin = { id: 'bin', label: 'Corbeille', included: true, x: 2, z: 1, dimensions: { size: [.25, .4, .25] } };
       const [parked] = api.placeIncludedBinInReserve([bin], [reserve], width, depth);
-      const delta = [.02, .04, .08, .12, .2, .3, -.02, -.04, -.08, -.12, -.2, -.3].find((dx) => {
-        const pose = api.automaticReserveBackWallCandidate(reserve, { x: reserve.x + dx }, width, depth, 'back');
-        return api.collidesWithScene(pose, [parked], reserve.id, width, depth);
-      });
+      // The waste bin no longer has a collision: any slide must carry it along.
+      const delta = .08;
       const target = { x: reserve.x + delta };
       const moved = api.resolveAutomaticReserveBackWallDrag(reserve, target, [reserve, parked], width, depth, 'back');
       const [newBin] = api.placeIncludedBinInReserve([bin], [moved], width, depth);
@@ -123,7 +121,6 @@ try {
   assert.equal(sliding.length, 3);
   for (const result of sliding) {
     assert.equal(result.parked, true, result.label);
-    assert.ok(Number.isFinite(result.delta), result.label + ': old collision reproduced');
     close(result.dx, result.delta, result.label + ': reserve slides with its bin');
     close(result.dz, 0, result.label + ': remains against the back wall');
     close(result.binDx, result.dx, result.label + ': bin follows the reserve');
