@@ -92,6 +92,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Archive,
   RotateCcw,
   Ruler,
   Search,
@@ -3004,6 +3005,30 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     updateItemOptions(item, textureSlotPatch(item, slot, checked ? { visualEnabled: true } : { visualEnabled: false, imageUrl: '', imageName: '', visualPending: false, ...defaultImageFraming }));
   };
 
+  const reservePlacementContext = (id) => {
+    const parkedBins = manualStandItems.filter((item) => item.options?.reserveContent && isReserveBinItem(item));
+    const parkedIds = new Set(parkedBins.map((item) => item.id));
+    const visible = items.filter((item) => item.id !== id
+      && !item.options?.presetPlacementUnavailable && !parkedIds.has(item.id) && !isHiddenIncludedCounterItem(item));
+    return resolveSurfaceAttachments([...visible, ...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...parkedBins]);
+  };
+  const selectedCanGoToReserve = Boolean(selected && !readOnly && isReserveInteriorItem(selected) && !isReserveBinItem(selected)
+    && !itemMovementLocked(selected) && !itemUserLocked(selected) && items.some((item) => item.id === selected.id)
+    && !itemInsideReserve(selected, [...automaticReserveItems, ...items]));
+  const selectedReserveTarget = useMemo(() => selectedCanGoToReserve
+    ? placeItemInReserve(selected, reservePlacementContext(selected.id), width, depth) : null,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [selectedCanGoToReserve, selected, items, automaticReserveItems, width, depth]);
+  const selectedReserveLabel = selectedReserveTarget ? tr('Mettre dans la réserve')
+    : selectedCanGoToReserve && isTallReserveFridge(selected)
+      ? tr('Ce frigo ne passe pas sous les étagères : il ne rentre pas dans une réserve de 1 m²')
+      : tr('Plus de place dans la réserve');
+  const moveSelectedItemToReserve = () => {
+    if (readOnly || !selected || !selectedReserveTarget) return;
+    const target = releasePlacementRuleForManualEdit(selectedReserveTarget, { x: selectedReserveTarget.x });
+    setItems((current) => current.map((item) => (item.id === selected.id ? target : item)));
+  };
+
   const toggleSelectedItemLock = () => {
     if (readOnly || !selected) return;
     updateItem(selected.id, { userLocked: !itemUserLocked(selected) });
@@ -3319,6 +3344,12 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
                     >
                       {itemUserLocked(selected) || selectedMovementHardLocked ? <Lock size={15} /> : <Unlock size={15} />}
                     </button>
+                    {selectedCanGoToReserve && (
+                      <button type="button" className="toolbar-reserve-button" disabled={!selectedReserveTarget} onClick={moveSelectedItemToReserve} aria-label={tr('Mettre dans la réserve')}
+                        title={selectedReserveLabel}>
+                        <Archive size={15} /><span>{selectedReserveLabel}</span>
+                      </button>
+                    )}
                     <button type="button" disabled={!canDeleteSceneItem(selected, effectiveAdminViewer)} onClick={deleteSelectedItem} title={tRaw(language, 'toolbar_delete')}><Trash2 size={15} /></button>
                     {rotationPanelOpen && canRotateSceneItem(selected, effectiveAdminViewer) && (
                       <RotationDial value={selected.rotation || 0} onChange={(nextRotation) => updateItem(selected.id, { rotation: nextRotation })} />
@@ -19788,7 +19819,11 @@ function inheritGroupChildDepth(children = [], sources = []) {
     const patch = {};
     if (child.dimensions?.depthLocked6cm == null && source?.dimensions?.depthLocked6cm === true) patch.depthLocked6cm = true;
     if (!child.dimensions?.wallCoverFrameBounds && source?.dimensions?.wallCoverFrameBounds) patch.wallCoverFrameBounds = source.dimensions.wallCoverFrameBounds;
-    return Object.keys(patch).length ? { ...child, dimensions: { ...child.dimensions, ...patch } } : child;
+    // "Désactiver la collision" in the back office must reach the copies stored in groups.
+    const collisionDisabled = source?.collisionEnabled === false || source?.dimensions?.collisionEnabled === false;
+    if (collisionDisabled && child.dimensions?.collisionEnabled !== false) patch.collisionEnabled = false;
+    if (!Object.keys(patch).length) return collisionDisabled && child.collisionEnabled !== false ? { ...child, collisionEnabled: false } : child;
+    return { ...child, ...(collisionDisabled ? { collisionEnabled: false } : {}), dimensions: { ...child.dimensions, ...patch } };
   });
   return resolved.some((child, index) => child !== children[index]) ? resolved : children;
 }
@@ -21176,7 +21211,9 @@ function hydrateSceneItemFromCatalog(item, catalogEntries = []) {
     dimensions,
     color: item.color || entry.color,
     isWallItem: item.isWallItem ?? entry.isWallItem,
-    collisionEnabled: item.collisionEnabled ?? entry.collisionEnabled,
+    // A collision disabled in the back office also applies to objects already saved in scenes.
+    collisionEnabled: entry.collisionEnabled === false || entryDimensions.collisionEnabled === false
+      ? false : item.collisionEnabled ?? entry.collisionEnabled,
   };
 
   if (isGroup && item.children?.length) {
@@ -23064,6 +23101,8 @@ function itemCollisionEnabled(item) {
   // must not reserve space on the floor before a model is selected.
   if (!item?.modelUrl && !item?.children?.length
     && (item?.dimensions?.isVariantGroup || item?.type?.startsWith('variant-group-'))) return false;
+  // The waste bin is small and often shares the reserve with other equipment: never block on it.
+  if (!item?.isGroup && isReserveBinItem(item)) return false;
   return item?.collisionEnabled !== false && item?.dimensions?.collisionEnabled !== false;
 }
 
@@ -23873,7 +23912,7 @@ function releasePlacementRuleForManualEdit(item = {}, patch = {}) {
 }
 
 function isCountertopAccessory(item = {}) {
-  return /\bnespresso\b|\bmachine\s+(?:a\s+)?cafe\b/.test(normalizedItemText(item));
+  return /\bnespresso\b|\bmachine\s+(?:a\s+)?cafe\b|\bcafetiere\b/.test(normalizedItemText(item).replace(/[-_]+/g, ' '));
 }
 
 function canSupportCountertopAccessory(item = {}) {
@@ -24045,6 +24084,16 @@ function isReserveInteriorItem(item) {
     /\b(?:frigo|refrigerateur|fontaine a eau)\b/.test(normalizedItemText(item).replace(/[-_]+/g, ' '));
 }
 
+// The shelves leave 92 cm free below them: a taller fridge (e.g. 220 L) cannot fit in a 1 m² reserve.
+function isTallReserveFridge(item = {}) {
+  return /\b(?:frigo|refrigerateur)\b/.test(normalizedItemText(item).replace(/[-_]+/g, ' '))
+    && itemGroupBounds(item).height > .9225 + .001;
+}
+
+function tallFridgeBlockedByReserve(item, room) {
+  return isTallReserveFridge(item) && (room.maxX - room.minX) * (room.maxZ - room.minZ) < 1.5;
+}
+
 function reserveShelfIntersects(itemBox, bottom, top, child, reserve) {
   const pose = reserveShelfGeometry(child, reserve);
   const corners = [[itemBox.minX, itemBox.minZ], [itemBox.minX, itemBox.maxZ],
@@ -24066,6 +24115,7 @@ function reserveInteriorItemFits(item, reserve, width, depth) {
   const walls = (reserve.children || []).filter((child) => isReserveDoorChild(child) || /cloison|partition/.test(normalizedItemText(child)));
   if (walls.length < 2) return false;
   const room = reserveWallCoverBounds({ ...reserve, children: walls });
+  if (tallFridgeBlockedByReserve(item, room)) return false;
   const box = itemHardCollisionBox(item, 0);
   if (!box || box.minX < Math.max(room.minX, -width / 2) - .001
     || box.maxX > Math.min(room.maxX, width / 2) + .001
@@ -24075,12 +24125,65 @@ function reserveInteriorItemFits(item, reserve, width, depth) {
   const top = bottom + itemGroupBounds(item).height;
   if (top > fixedWallHeight + .001) return false;
   return !reserve.children.some((child) => {
+    // Equipment whose collision is disabled in the back office (e.g. the electrical box) leaves room.
+    if (!walls.includes(child) && !itemCollisionEnabled(child)) return false;
     if (isOpenReserveShelf(child)) return reserveShelfIntersects(box, bottom, top, child, reserve);
     const childBottom = groupChildRenderY(child);
     const childTop = childBottom + itemGroupBounds(child).height;
     return bottom < childTop - .001 && top > childBottom + .001
       && boxesOverlap(box, reserveWallCoverBounds({ ...reserve, children: [child] }));
   });
+}
+
+function itemInsideReserve(item, items = []) {
+  const box = itemHardCollisionBox(item, 0);
+  return Boolean(box) && items.some((reserve) => reserve?.isGroup && isReserveSceneItem(reserve)
+    && boxesOverlap(box, itemHardCollisionBox(reserve, 0)));
+}
+
+// "Mettre dans la réserve": first free spot inside a reserve (a shelf for the coffee machine).
+function placeItemInReserve(item, items = [], width = 0, depth = 0) {
+  if (!item || !isReserveInteriorItem(item) || isWallItem(item) || item.isGroup) return null;
+  const others = items.filter((entry) => entry && entry.id !== item.id);
+  const reserves = others.filter((entry) => entry.isGroup && isReserveSceneItem(entry) && entry.children?.length);
+  const free = (candidate) => !collidesWithScene(candidate, others, item.id, width, depth);
+  const steps = (min, max) => {
+    if (min > max) return [];
+    const values = [(min + max) / 2];
+    for (let value = min; value <= max + 1e-9; value += .05) values.push(value);
+    return values;
+  };
+  for (const reserve of reserves) {
+    if (isCountertopAccessory(item)) {
+      for (const support of reserveShelfSupports([reserve])) {
+        for (const turn of [0, 90, 180, 270]) {
+          const rotation = ((Number(item.rotation || 0) + turn) % 360 + 360) % 360;
+          for (const along of [0, -.2, .2, -.3, .3, -.1, .1]) {
+            const offset = rotatePoint(along, 0, support.rotation);
+            const placed = placeCountertopAccessory({ ...item, rotation, x: support.x + offset.x, z: support.z + offset.z }, [reserve]);
+            if (placed.surfaceHostId?.startsWith(`reserve-shelf:${reserve.id}:`) && free(placed)) return placed;
+          }
+        }
+      }
+      continue;
+    }
+    const walls = reserve.children.filter((child) => isReserveDoorChild(child) || /cloison|partition/.test(normalizedItemText(child)));
+    if (!walls.length) continue;
+    const room = reserveWallCoverBounds({ ...reserve, children: walls });
+    for (const rotation of [Number(item.rotation || 0), Number(item.rotation || 0) + 90, Number(item.rotation || 0) + 180, Number(item.rotation || 0) + 270]) {
+      const base = { ...detachCountertopAccessory(item), rotation: ((rotation % 360) + 360) % 360 };
+      const bounds = itemHardCollisionBox({ ...base, x: 0, z: 0 }, 0);
+      if (!bounds) continue;
+      const xs = steps(Math.max(room.minX, -width / 2) - bounds.minX, Math.min(room.maxX, width / 2) - bounds.maxX);
+      for (const z of steps(Math.max(room.minZ, -depth / 2) - bounds.minZ, Math.min(room.maxZ, depth / 2) - bounds.maxZ)) {
+        for (const x of xs) {
+          const candidate = { ...base, x, z, y: floorItemBaseY(base) };
+          if (free(candidate)) return candidate;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 function hasReserveShelfHeightSeparation(a, b) {

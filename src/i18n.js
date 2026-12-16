@@ -216,7 +216,7 @@ export const translations = {
     reserve_restore: 'Remettre la réserve',
     reserve_included: 'Inclus',
     formula_title: 'Votre formule inclut :',
-    formula_reserve_included: 'Chaque réserve est équipée de 3 étagères, un miroir, une multiprise et une patère.',
+    formula_reserve_included: 'Chaque réserve est équipée de 3 étagères, un miroir, une multiprise, une patère et une corbeille.',
     formula_reserve_detail: '',
     formula_reserve_none: 'Aucune réserve n\'est incluse automatiquement pour cette surface.',
 
@@ -702,7 +702,7 @@ export const translations = {
     reserve_restore: 'Restore storage',
     reserve_included: 'Included',
     formula_title: 'Your package includes:',
-    formula_reserve_included: 'Each storage unit is equipped with 3 shelves, a mirror, a power strip and a coat hook.',
+    formula_reserve_included: 'Each storage unit is equipped with 3 shelves, a mirror, a power strip, a coat hook and a waste bin.',
     formula_reserve_detail: '',
     formula_reserve_none: 'No storage is included automatically for this surface area.',
 

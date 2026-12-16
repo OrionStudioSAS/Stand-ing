@@ -2210,6 +2210,36 @@ select {
 }
 
 
+.view-toolbar .toolbar-reserve-button {
+  position: relative;
+}
+
+.view-toolbar .toolbar-reserve-button:not(:disabled) {
+  color: #1f4378;
+}
+
+.view-toolbar .toolbar-reserve-button span {
+  position: absolute;
+  left: 46px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #fff;
+  background: #1f4378;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.view-toolbar .toolbar-reserve-button:hover span,
+.view-toolbar .toolbar-reserve-button:focus-visible span {
+  opacity: 1;
+}
+
 .view-toolbar .toolbar-lock-button.active:not(:disabled) {
   color: #fff;
   background: #1f4378;
