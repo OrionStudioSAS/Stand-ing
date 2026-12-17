@@ -425,7 +425,7 @@ function drawPrintArtworkCard(ctx, slot, imageMap, x, y, width, height) {
   const image = imageMap.get(visual.imageUrl);
   if (image) drawContainedImage(ctx, image, box.x + 5, box.y + 5, box.w - 10, box.h - 10);
   else {
-    const lines = visual.imageUrl ? ['APERÇU', 'INDISPONIBLE'] : ['À FOURNIR'];
+    const lines = visual.imageUrl ? ['APERÇU', 'INDISPONIBLE'] : [slot.role === 'head-visual' ? 'EN ATTENTE' : 'À FOURNIR'];
     lines.forEach((text, index) => drawText(ctx, text, box.x + box.w / 2, box.y + box.h / 2 + index * 18, 15, '#956200', 'bold', 'center'));
   }
   const textWidth = width - 192;
@@ -1265,6 +1265,7 @@ function technicalPlanVisuals(items = [], catalog = [], width = 4, depth = 3) {
   const visuals = [];
   const marker = items.find((item) => item?.sourceOptions);
   const drawable = items.filter((item) => item && !item.sourceOptions);
+  const heads = new Map();
   drawable.forEach((item, index) => {
     if (item.options?.partitionHeadHidden || item.options?.prestigeHidden) return;
     const headSide = technicalHeadSide(item);
@@ -1283,8 +1284,16 @@ function technicalPlanVisuals(items = [], catalog = [], width = 4, depth = 3) {
       else position = [item.wall === 'left' ? -width / 2 : width / 2, 0, Number(item.x || 0)];
     }
     if (item.technicalHeadPlan) position = [item.technicalHeadPlan.x, 0, item.technicalHeadPlan.z];
-    technicalItemVisuals(item, catalog.find((candidate) => candidate.type === item.type) || {}).forEach((visual, slotIndex) => {
-      visuals.push({ ...visual, position, slotIndex, placement: `Objet n° ${index + 1} - ${item.groupLabel || item.label || item.type}${item.options?.variantLabel ? ` (${item.options.variantLabel})` : ''}` });
+    const entry = catalog.find((candidate) => candidate.type === item.type) || {};
+    const headItemId = item.groupId || item.id;
+    const placement = `Objet n° ${index + 1} - ${item.groupLabel || item.label || item.type}${item.options?.variantLabel ? ` (${item.options.variantLabel})` : ''}`;
+    const sideDisabled = headSide && marker?.sourceOptions?.[headSide === 'left' ? 'partitionHeadLeftEnabled' : 'partitionHeadRightEnabled'] === false;
+    if (!sideDisabled && technicalVisualRole(item, entry) === 'head-visual' && !heads.has(headItemId)) {
+      heads.set(headItemId, { label: item.groupLabel || item.label || entry.label, headSide, position, placement });
+    }
+    technicalItemVisuals(item, entry).forEach((visual, slotIndex) => {
+      const head = visual.role === 'head-visual' ? { headItemId, headSide } : {};
+      visuals.push({ ...visual, ...head, position, slotIndex, placement });
     });
   });
   (marker?.sourceVisualSurfaces || []).forEach((surface) => {
@@ -1335,6 +1344,11 @@ function technicalPlanVisuals(items = [], catalog = [], width = 4, depth = 3) {
       status: head.face ? 'Société, allée, emplacement et pays - visuel automatique' : 'Société, stand, pavillon et secteur - visuel automatique',
     });
   });
+  for (const [headItemId, head] of heads) {
+    if (visuals.some(visual => visual.role === 'head-visual' && (visual.headItemId === headItemId
+      || (head.headSide && visual.headSide === head.headSide)))) continue;
+    visuals.push({ ...head, headItemId, role: 'head-visual', imageUrl: '', status: 'Visuel en attente' });
+  }
   return visuals.map((visual, index) => ({ ...visual, reference: `S${index + 1}` }));
 }
 

@@ -576,6 +576,19 @@ test('side wall visual markers use wall coordinates rather than the floor coordi
   assert.equal(visuals[0].position[2], 0.7);
 });
 
+test('a head on the stand without artwork is pending, while a stand without heads has no artwork slot', () => {
+  const { api } = runtime();
+  const head = { id: 'head', label: 'Tête de cloison Signature gauche' };
+  const hidden = { ...head, options: { partitionHeadHidden: true } };
+  const slot = (items) => layoutTechnicalVisuals(api.technicalPlanVisuals(items)).slots[0];
+  assert.equal(slot([head]).primary.status, 'Visuel en attente');
+  assert.equal(slot([head]).primary.imageUrl, '');
+  assert.equal(slot([hidden]).primary, null);
+  assert.equal(slot([]).primary, null);
+  const items = api.flattenTechnicalItems([{ ...head, isGroup: true, children: [{ id: 'a', label: 'Panneau' }, { id: 'b', label: 'Cadre' }] }], []);
+  assert.equal(slot(items).visuals.length, 1, 'A head assembled from several objects only gets one pending card');
+});
+
 test('saved head visuals are exported without duplication, and removed heads are ignored', () => {
   const { api } = runtime();
   const options = { partitionHeadVisuals: { right: { headMainImageUrl: imageUrl }, left: { visualPending: true } }, partitionHeadLeftEnabled: false };
@@ -894,10 +907,12 @@ test('head information uses the scene renderer even with no uploaded image, incl
   assert.ok(text.some(({ value }) => value === 'PAVILLON 6'));
   assert.ok(rectangles.some(({ color }) => color === '#E20519'));
   const visuals = api.technicalPlanVisuals([...heads, { sourceOptions: {}, sourceHeadInformation: information }]);
-  assert.equal(visuals.length, 2);
-  assert.match(visuals[0].label, /Habillage.*gauche/);
-  assert.match(visuals[1].label, /Habillage.*droite/);
-  assert.ok(visuals.every((visual) => visual.imageUrl.startsWith('data:image/png;')));
+  assert.equal(visuals.filter(visual => visual.role === 'head-visual' && visual.status === 'Visuel en attente').length, 2);
+  const textVisuals = visuals.filter(visual => visual.role === 'head-text');
+  assert.equal(textVisuals.length, 2);
+  assert.match(textVisuals[0].label, /Habillage.*gauche/);
+  assert.match(textVisuals[1].label, /Habillage.*droite/);
+  assert.ok(textVisuals.every((visual) => visual.imageUrl.startsWith('data:image/png;')));
 });
 
 test('a pole is drawn at its back-left corner offset with its actual dimensions and both diagonals', () => {

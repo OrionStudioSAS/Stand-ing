@@ -120,6 +120,7 @@ try {
   assert.equal(result.type, 'application/pdf');
   assert.deepEqual(result.amco, ['4 ×', 'Chaise facturée', '2 ×', 'Table basse', '3 ×', 'Mange-debout', '1 ×', 'Comptoir', '5 ×', 'Dernier meuble']);
   assert.equal(result.pages.length, 1);
+  assert.match(result.pages[0], />EN ATTENTE<\/text>/, "A head without an upload shows the pending status");
   assert.match(result.pages[0], /<text[^>]*transform="matrix\(0 1 -1 0 [^"]+\)"[^>]*>Allée A<\/text>/);
   assert.equal(result.pages[0].match(/<svg/g).length, 11, 'Original pictograms, logo and lightning stay vector');
   assert.match(result.pages[0], /<title>Stand-ING<\/title>/);
