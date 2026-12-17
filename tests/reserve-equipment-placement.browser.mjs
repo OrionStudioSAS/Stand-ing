@@ -27,7 +27,7 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
   resolveId(id) { if (id === '/src/__reserve-equipment-placement.jsx') return appId; },
   load(id) {
     if (id === appId) return source.replace("createRoot(document.getElementById('root')).render(<App />);",
-      'export { assetToCatalogEntry, makeAutomaticReserveItems, placeIncludedBinInReserve, collidesWithScene, placeItemInReserve, itemInsideReserve, hydrateSceneItemFromCatalog };');
+      'export { assetToCatalogEntry, makeAutomaticReserveItems, placeIncludedBinInReserve, collidesWithScene, placeItemInReserve, itemInsideReserve, hydrateSceneItemFromCatalog, blockedReserveFridgeDrop, canDragSceneItem, updateManualSceneItemWithCollision };');
   },
   configureServer(vite) {
     vite.middlewares.use('/__reserve-equipment-placement__', (_req, res) => {
@@ -49,7 +49,7 @@ try {
       dimensions: { size: [.62, .66, .51], ...(collisionEnabled ? {} : { collisionEnabled: false }) } });
     const fountain = { id: 'fountain', type: 'asset-fontaine-a-eau', label: 'Fontaine à eau', modelUrl: '/f.glb', x: 0, z: 1.2, rotation: 0, dimensions: { size: [.32, 1.1, .34] } };
     const coffee = { id: 'coffee', type: 'asset-machine-a-cafe', label: 'Machine à café', modelUrl: '/c.glb', x: -1, z: 1.2, rotation: 0, dimensions: { size: [.5, .25, .32] } };
-    const bin = { id: 'bin', type: 'asset-corbeille', label: 'Corbeille', included: true, modelUrl: '/b.glb', x: 2, z: 1, dimensions: { size: [.28, .45, .28] } };
+    const bin = { id: 'bin', type: 'asset-corbeille', label: 'Corbeille', included: true, movementLocked: true, dimensions: { size: [.28, .45, .28], movementLocked: true }, modelUrl: '/b.glb', x: 2, z: 1 };
     const width = 6, depth = 4;
     const run = (collisionEnabled, typeLabel) => {
       const assets = [...reserveAssets, box(collisionEnabled)];
@@ -64,6 +64,8 @@ try {
       const fridge = (label, height) => ({ id: label, label, modelUrl: '/r.glb', x: 0, z: 1.5, rotation: 0, dimensions: { size: [.55, height, .6] } });
       const fridge220 = api.placeItemInReserve(fridge('Frigo 220L', 1.5), scene, width, depth);
       const fridge140 = api.placeItemInReserve(fridge('Frigo 140L', .85), scene, width, depth);
+      const [movedBin] = api.updateManualSceneItemWithCollision([parkedBin], bin.id, { x: 0, z: 1.5 }, [reserve], width, depth, 'back');
+      const [reopenedBin] = api.placeIncludedBinInReserve([movedBin], [reserve], width, depth);
       const chairOnBin = { id: 'chair', label: 'Chaise', modelUrl: '/ch.glb', x: parkedBin.x, z: parkedBin.z, dimensions: { size: [.4, .8, .4] } };
       return {
         fountainInside: Boolean(placedFountain && api.itemInsideReserve(placedFountain, [reserve])),
@@ -72,6 +74,12 @@ try {
         fountainStartsOutside: !api.itemInsideReserve(fountain, [reserve]),
         binBlocks: api.collidesWithScene(chairOnBin, [parkedBin], 'chair', width, depth),
         fridge220: Boolean(fridge220), fridge140: Boolean(fridge140),
+        fridgeDragBlocked: api.blockedReserveFridgeDrop(fridge('Frigo 220L', 1.5), parkedBin, scene),
+        fridgeOutsideNotBlocked: !api.blockedReserveFridgeDrop(fridge('Frigo 220L', 1.5), { x: 0, z: 1.5 }, scene),
+        smallFridgeNotBlocked: !api.blockedReserveFridgeDrop(fridge('Frigo 140L', .85), parkedBin, scene),
+        binMovable: api.canDragSceneItem(parkedBin),
+        binStaysOutside: !api.itemInsideReserve(reopenedBin, [reserve]) && reopenedBin.z === 1.5,
+
         savedBox: api.hydrateSceneItemFromCatalog({ id: 'saved-box', type: 'coffret electrique', collisionEnabled: true, x: 0, z: 0 }, catalog).collisionEnabled,
       };
     };
@@ -86,6 +94,9 @@ try {
     assert.equal(result.binBlocks, false, `${name}: the waste bin never blocks`);
     assert.equal(result.coffeeOnShelf, true, `${name}: coffee machine on a reserve shelf`);
     assert.equal(result.fridge220, !name.includes('1m2'), `${name}: 220 L fridge never goes in a 1 m² reserve`);
+    assert.equal(result.fridgeDragBlocked, name.includes('1m2'), `${name}: rejected drag targets the 1 m² room only`);
+    assert.equal(result.fridgeOutsideNotBlocked && result.smallFridgeNotBlocked, true, name);
+    assert.equal(result.binMovable && result.binStaysOutside, true, `${name}: the bin can be moved out and stays out`);
     if (boxDisabled) {
       assert.equal(result.fridge140, true, `${name}: 140 L fridge fits under the shelves`);
       assert.equal(result.fountainInside, true, `${name}: fountain fits once the electrical box collision is off`);

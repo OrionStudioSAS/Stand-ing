@@ -2033,6 +2033,37 @@ select {
   cursor: grab;
 }
 
+.reserve-coffee-controls {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 6;
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  max-width: calc(100% - 36px);
+  max-height: 36%;
+  overflow: auto;
+}
+
+.reserve-coffee-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #d8e0eb;
+  border-radius: 12px;
+  color: #1f4378;
+  background: #fff;
+  font-size: .76rem;
+  font-weight: 800;
+}
+
+.configurator-stage:has(.admin-view-toggle) .reserve-coffee-controls {
+  top: 64px;
+}
+
 .admin-view-toggle {
   position: absolute;
   top: 18px;
@@ -9296,7 +9327,7 @@ img.asset-thumb {
   display: grid;
   gap: 16px;
   width: min(380px, calc(100vw - 32px));
-  max-height: calc(100vh - 60px);
+  max-height: calc(100dvh - 40px);
   overflow-y: auto;
   border-radius: 14px;
   padding: 0;
@@ -9725,9 +9756,7 @@ img.asset-thumb {
   grid-template-columns: 1fr 36px 44px 36px;
   align-items: center;
   gap: 0;
-  border-top: 1px solid #edf0f5;
-  margin: 0 18px;
-  padding: 15px 0 3px;
+  padding: 0 0 3px;
   color: #3d4654;
   font-weight: 900;
 }
@@ -9759,6 +9788,11 @@ img.asset-thumb {
 }
 
 .item-config-modal footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #fff;
+  box-shadow: 0 -6px 18px rgba(20, 32, 48, 0.08);
   display: grid;
   gap: 14px;
   border-top: 1px solid #e8edf4;

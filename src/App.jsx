@@ -1265,6 +1265,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const [items, setItems] = useState(() => ensureUniqueSceneItemIds(initialScene.items || []).map((item) => constrainItem(item, initialWidth, initialDepth, initialLayout)));
   const [selectedId, setSelectedId] = useState(() => initialScene.items?.[0]?.id || null);
   const [draggingId, setDraggingId] = useState(null);
+  const blockedFridgeDrop = useRef(false);
   const [orbitControlsActive, setOrbitControlsActive] = useState(false);
   const orbitControlsRef = useRef(null);
   const [cameraControlMode, setCameraControlMode] = useState('orbit');
@@ -2246,12 +2247,16 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       const parkedBins = manualStandItems.filter((item) => item.options?.reserveContent && isReserveBinItem(item));
       const parkedIds = new Set(parkedBins.map((item) => item.id));
       const visibleCurrent = current.filter((item) => item.id === id
-        || (!item.options?.presetPlacementUnavailable && !parkedIds.has(item.id) && !isHiddenIncludedCounterItem(item)));
+        || (!item.options?.presetPlacementUnavailable && !parkedIds.has(item.id) && !isHiddenIncludedCounterItem(item)))
+        .map((item) => item.id === id && isTransformPatch(patch) && parkedIds.has(id) ? currentItem : item);
       const blockers = [...automaticReserveItems, ...automaticMeterCoverItems, ...automaticPartitionHeadItems, ...parkedBins]
         .filter((item) => item.id !== id);
       const updated = updateManualSceneItemWithCollision(visibleCurrent, id, patch, blockers, width, depth, layout, genericCarpetFootprintEnabled, dragging);
       const byId = new Map(updated.map((item) => [item.id, item]));
-      return current.map((item) => byId.get(item.id) || item);
+      return current.map((item) => {
+        const next = byId.get(item.id);
+        return next && !(item.id === id && parkedIds.has(id) && next === currentItem) ? next : item;
+      });
     });
   };
 
@@ -2697,11 +2702,19 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     if (replacement && availableWalls(layout).some(wall => signatureArchFitsWall(replacement, wall.id, width, depth, layout))) selectSignatureArchVariant(replacement);
   }, [width, depth, layout, readOnly, isSignatureStand, objectBankLoaded, signatureArchItem?.type, signatureArchEntries]);
 
+  const finishItemDrag = (id, dropped = true) => {
+    if (dropped && blockedFridgeDrop.current) showPlacementMessage(tr(reserveFridgeSizeWarning));
+    blockedFridgeDrop.current = false;
+    setDraggingId(id);
+  };
+
   const moveDraggedItem = (point) => {
     if (readOnly || !draggingId) return;
     const dragged = visibleSceneItems.find((item) => item.id === draggingId);
     if (!dragged) return;
     if (!canDragSceneItem(dragged, effectiveAdminViewer)) return;
+    blockedFridgeDrop.current = blockedReserveFridgeDrop(dragged, point, visibleSceneItems);
+    if (blockedFridgeDrop.current) return;
 
     if (isWallItem(dragged)) {
       updateItem(draggingId, wallDragPatch(point, dragged, visibleSceneItems, width, depth, layout));
@@ -3020,8 +3033,9 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [selectedCanGoToReserve, selected, items, automaticReserveItems, width, depth]);
   const selectedReserveLabel = selectedReserveTarget ? tr('Mettre dans la réserve')
-    : selectedCanGoToReserve && isTallReserveFridge(selected)
-      ? tr('Ce frigo ne passe pas sous les étagères : il ne rentre pas dans une réserve de 1 m²')
+    : selectedCanGoToReserve && reservePlacementContext(selected.id).some((item) =>
+      item.isGroup && isReserveSceneItem(item) && tallFridgeBlockedByReserve(selected, reserveWallCoverBounds(item)))
+      ? tr(reserveFridgeSizeWarning)
       : tr('Plus de place dans la réserve');
   const moveSelectedItemToReserve = () => {
     if (readOnly || !selected || !selectedReserveTarget) return;
@@ -3255,6 +3269,17 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       )}
 
       <section className="configurator-stage">
+        <div className="reserve-coffee-controls">
+          {!readOnly && visibleSceneItems.filter((item) => isCountertopAccessory(item)
+            && (item.surfaceHostId?.startsWith('reserve-shelf:') || itemInsideReserve(item, visibleSceneItems))).map((item) => (
+            <button key={item.id} type="button" className="reserve-coffee-settings" onClick={() => {
+              setSelectedId(item.id);
+              setItemConfigModal({ mode: 'edit', item, entry: itemConfiguratorEntry(item) });
+            }}>
+              <Pencil size={14} />{tr('Réserve')} · {localizeItemLabel(item, language)}
+            </button>
+          ))}
+        </div>
         {isAdminViewer && !headerPanel && (
           <button
             type="button"
@@ -3281,13 +3306,11 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
           flat
           shadows
           onPointerUp={() => {
-            if (!readOnly) setDraggingId(null);
+            if (!readOnly) finishItemDrag(null);
             setTechnicalFloorRampDragging(null);
           }}
           onPointerLeave={() => {
-            if (!readOnly) {
-              setDraggingId(null);
-            }
+            if (!readOnly) finishItemDrag(null, false);
             setTechnicalFloorRampDragging(null);
           }}
         >
@@ -3307,7 +3330,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
                 selectedId={selectedId}
                 setSelectedId={selectSceneItem}
                 draggingId={draggingId}
-                setDraggingId={setDraggingId}
+                setDraggingId={(id) => finishItemDrag(id, id === null)}
                 interactive={!readOnly}
                 hoverEnabled={!orbitControlsActive}
                 canEditLockedItems={effectiveAdminViewer}
@@ -7661,16 +7684,15 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
           </div>
         )}
 
-        {mode === 'add' && (
-          <div className="item-config-quantity">
-            <span>{t('item_config_quantity')}</span>
-            <button type="button" onClick={() => setQuantity((value) => Math.max(1, value - 1))}>−</button>
-            <strong>{tr(quantity)}</strong>
-            <button type="button" onClick={() => setQuantity((value) => value + 1)}>+</button>
-          </div>
-        )}
-
         <footer>
+          {mode === 'add' && (
+            <div className="item-config-quantity">
+              <span>{t('item_config_quantity')}</span>
+              <button type="button" onClick={() => setQuantity((value) => Math.max(1, value - 1))}>−</button>
+              <strong>{tr(quantity)}</strong>
+              <button type="button" onClick={() => setQuantity((value) => value + 1)}>+</button>
+            </div>
+          )}
           <div className="item-config-footer-total">
             <span>{t('item_config_total')}</span>
             <strong>{tr(total.toLocaleString('fr-FR'))} €</strong>
@@ -7678,7 +7700,7 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
           </div>
           <div className="item-config-footer-actions">
             <button type="button" className="item-config-delete" disabled={!canDeleteCurrentItem} onClick={deleteFromModal}>{t('item_config_delete')}</button>
-            <button type="button" className="item-config-apply" disabled={modalUploadState?.uploading} onClick={submit}>{tr(modalUploadState?.uploading ? t('item_config_uploading') : t('item_config_apply'))}</button>
+            <button type="button" className="item-config-apply" disabled={modalUploadState?.uploading} onClick={submit}>{tr(modalUploadState?.uploading ? t('item_config_uploading') : t(mode === 'add' ? 'item_config_add_btn' : 'item_config_apply'))}</button>
           </div>
         </footer>
       </section>
@@ -14318,7 +14340,12 @@ function PresetSceneEditor({ salon, offer, preset, assets, initialDraft, onDraft
       setReserveItemOverrides((current) => ({ ...current, [id]: pickReserveItemOverride(candidate) }));
       return;
     }
-    setItems((current) => updateManualSceneItemWithCollision(current, id, patch, previewItems, width, depth, layout, !isSignaturePack));
+    setItems((current) => {
+      const startsParked = item.options?.reserveContent && isReserveBinItem(item) && isTransformPatch(patch);
+      const startingItems = startsParked ? current.map((entry) => entry.id === id ? item : entry) : current;
+      const updated = updateManualSceneItemWithCollision(startingItems, id, patch, previewItems, width, depth, layout, !isSignaturePack);
+      return startsParked ? updated.map((entry, index) => entry === item ? current[index] : entry) : updated;
+    });
   };
 
   const moveDraggedItem = (point) => {
@@ -21813,15 +21840,15 @@ function itemUserLocked(item) {
 }
 
 function itemAdminMovementLocked(item) {
-  return Boolean(item?.movementLocked || item?.dimensions?.movementLocked);
+  return !isReserveBinItem(item) && Boolean(item?.movementLocked || item?.dimensions?.movementLocked);
 }
 
 function itemMovementLocked(item) {
-  return Boolean(itemUserLocked(item) || item?.movementLocked || item?.dimensions?.movementLocked);
+  return itemUserLocked(item) || itemAdminMovementLocked(item);
 }
 
 function itemSystemTransformLocked(item = {}) {
-  return Boolean(isAutomaticReserveItem(item) || item?.autoMeterCover || item?.options?.reserveContent);
+  return Boolean(isAutomaticReserveItem(item) || item?.autoMeterCover || (item?.options?.reserveContent && !isReserveBinItem(item)));
 }
 
 function isTransformPatch(patch = {}) {
@@ -23878,6 +23905,10 @@ function updateSceneItemWithCollision(items, id, patch, width, depth, layout, ca
     candidate = closestUnblockedDrag(currentItem, candidate, (next) => collidesWithScene(next, resolvedItems, id, width, depth));
   }
   if (isPositionPatch && isSameSceneTransform(currentItem, candidate)) return items;
+  if (isPositionPatch && isReserveBinItem(candidate)) {
+    const { reserveContent, reserveContentId, ...options } = candidate.options || {};
+    candidate = { ...candidate, options: { ...options, reserveBinManuallyPlaced: true } };
+  }
   return resolveSurfaceAttachments(resolvedItems.map((item) => (item.id === id ? candidate : item)));
 }
 
@@ -24090,6 +24121,16 @@ function isTallReserveFridge(item = {}) {
     && itemGroupBounds(item).height > .9225 + .001;
 }
 
+const reserveFridgeSizeWarning = 'Ce frigo ne rentre pas dans votre réserve de 1 m². Choisissez un frigo de 140 L ou agrandissez votre réserve.';
+
+function blockedReserveFridgeDrop(item, point, items) {
+  return isTallReserveFridge(item) && items.some((reserve) => {
+    if (!reserve.isGroup || !isReserveSceneItem(reserve)) return false;
+    const room = reserveWallCoverBounds(reserve);
+    return pointInRegion(point, room) && tallFridgeBlockedByReserve(item, room);
+  });
+}
+
 function tallFridgeBlockedByReserve(item, room) {
   return isTallReserveFridge(item) && (room.maxX - room.minX) * (room.maxZ - room.minZ) < 1.5;
 }
@@ -24195,7 +24236,7 @@ function hasReserveShelfHeightSeparation(a, b) {
 function placeIncludedBinInReserve(items, automaticReserves, width, depth, presetPreview = false) {
   const reserve = [...automaticReserves, ...items.filter(isReserveSceneItem)].find((item) => item.isGroup && item.children?.length);
   if (!reserve) return items;
-  const bin = items.find((item) => (presetPreview || isIncludedSceneItem(item)) && isReserveBinItem(item));
+  const bin = items.find((item) => (presetPreview || isIncludedSceneItem(item)) && isReserveBinItem(item) && !item.options?.reserveBinManuallyPlaced);
   if (!bin) return items;
   const walls = reserve.children.filter((child) => isReserveDoorChild(child) || /cloison|partition/.test(normalizedItemText(child)));
   if (!walls.length) return items;
@@ -24215,7 +24256,7 @@ function placeIncludedBinInReserve(items, automaticReserves, width, depth, prese
   const columns = interiorPositions(minX, maxX);
   for (const z of interiorPositions(minZ, maxZ)) {
     for (const x of columns) {
-      const placed = { ...bin, x, z, movementLocked: true, options: { ...bin.options, reserveContent: true, reserveContentId: reserve.id } };
+      const placed = { ...bin, x, z, movementLocked: false, options: { ...bin.options, reserveContent: true, reserveContentId: reserve.id } };
       // A shared edge should stay valid when both objects translate along the wall.
       if (!occupied.some((box) => boxesOverlap(itemHardCollisionBox(placed, -1e-8), box))) {
         return items.map((item) => item === bin ? placed : item);
