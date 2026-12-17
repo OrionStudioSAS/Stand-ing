@@ -24,6 +24,9 @@ function visualContext() {
     normalizeImageFraming: (value) => value,
     createCoverImageTexture: (image) => image,
     isWoodReceptionDeskItem: () => false,
+    reserveDoorCoverType: 'reserve-door-fixture',
+    isWhiteSpotHousingMaterial: () => false,
+    isEquippedPartitionHeadItem: () => false,
     isElectricalWhiteItem: () => false,
     isScreenVideoItem: () => false,
     smclExhibitorTextureForMaterial: () => null,
@@ -71,7 +74,7 @@ test('new and existing Signature heads use SIGNA-32 only as their standard lower
   const custom = { ...head, options: { headMainImageUrl: 'client.png', headMainImageFraming: { imageZoom: 1.4 } } };
   assert.equal(api.partitionHeadMainImageUrl(custom), 'client.png');
   assert.equal(api.partitionHeadMainImageTextureOptions(custom).imageZoom, 1.4);
-  assert.equal(api.partitionHeadMainImageTextureOptions(custom).coverSize.join(','), '546,2908', 'Custom uploads retain their existing UV framing');
+  assert.equal(api.partitionHeadMainImageTextureOptions(custom).coverSize.join(','), '460,2130', 'Custom uploads retain their existing UV framing');
   assert.equal(api.partitionHeadMainImageUrl({ ...custom, options: { ...custom.options, headMainImageUrl: '' } }), standard, 'Resetting a custom visual restores the new standard');
   const urls = Array.from(api.collectSceneTextureUrls([{ children: [head, head, custom, { label: 'Enseigne haute', options: { headMainImageUrl: 'sign.png' } }] }]));
   assert.deepEqual(urls, [standard, 'client.png', 'sign.png'], 'Preloading includes the standard, customer uploads and existing non-head signage');

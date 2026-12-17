@@ -130,7 +130,7 @@ try {
   await page.locator('.signature-head-options').screenshot({path:'/tmp/standing-signature-head-options-mobile.png'});
   await page.setViewportSize({width:1440,height:1000});
   await page.getByText('500 × 350 mm · PNG, JPG ou PDF', { exact: true }).waitFor();
-  await page.getByText('546 × 2908 mm · PNG, JPG ou PDF', { exact: true }).waitFor();
+  await page.getByText('460 × 2130 mm · PNG, JPG ou PDF', { exact: true }).waitFor();
   await upload(1, 'bottom.svg', 'red');
   await page.waitForFunction(() => window.headItems.every((item) => item.options.headMainImageName === 'bottom.svg'));
   await upload(0, 'top.svg', 'green');

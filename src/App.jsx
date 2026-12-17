@@ -1548,7 +1548,8 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
       .map((asset) => assetToCatalogEntry(asset, objectBank))
       .filter(Boolean);
     const entries = [...dynamicEntries, ...nativeCatalogEntries()];
-    return sortCatalogEntries(uniqueCatalogEntries(entries)).map(entry => withHangingSetback(entry, initialScene.hanging_setback_mm));
+    return sortCatalogEntries(uniqueCatalogEntries(catalogWithSignatureCompactCounter(entries, assetPackLabel)))
+      .map(entry => withHangingSetback(entry, initialScene.hanging_setback_mm));
   }, [objectBank, assetPackLabel, initialScene]);
   const restrictionHall = sceneHallLabel(initialScene, contactDetails);
   const restrictionSalon = useMemo(() => ({ id: initialScene.salon_id, name: salonLabel }), [initialScene.salon_id, salonLabel]);
@@ -2479,7 +2480,9 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
 
   const itemConfiguratorEntry = (item) => {
     if (item?.autoMeterCover) return meterCoverConfiguratorEntry;
-    const entry = findCatalogEntry(availableCatalog, item?.options?.variantGroupType || item?.type);
+    const groupType = item?.options?.variantGroupType
+      || (item?.type === compactCounterType && isSignaturePackLabel(assetPackLabel) ? receptionCounterGroupType : null);
+    const entry = findCatalogEntry(availableCatalog, groupType) || findCatalogEntry(availableCatalog, item?.type);
     return filterHallRestrictedVariants(entry, restrictionHall, restrictionSalon, hallRestrictionSources) || entry;
   };
 
@@ -2854,7 +2857,7 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
   const restoreIncludedCounter = () => {
     if (readOnly || includedCounterItems.length) return;
     const variants = counterVariantOptions(availableCatalog, assetPackLabel);
-    const variant = variants[0];
+    const variant = variants.find(candidate => candidate.isDefault) || variants[0];
     const entry = variant?.entry || availableCatalog.find((catalogEntry) => isWoodReceptionDeskItem(catalogEntry));
     if (!entry) return;
     const item = {
@@ -5454,7 +5457,7 @@ function CounterOptionCard({ items = [], colors = [], colorCatalog = [], catalog
 
   const selectedItem = items.find((item) => item.id === selectedCounterId) || items[0] || null;
   const counterVariants = counterVariantOptions(catalog, salonLabel);
-  const baseVariant = counterVariants[0] || null;
+  const baseVariant = counterVariants.find(variant => variant.isDefault) || counterVariants[0] || null;
   const selectedVariant = counterVariants.find((variant) => variant.assetType === selectedItem?.type || variant.id === selectedItem?.options?.variantId) || baseVariant;
   const baseVariantPrice = Number(baseVariant?.price || 0);
   const configuredColors = counterColorOptionsForItem(selectedItem, colorCatalog, salonLabel, colors);
@@ -5699,6 +5702,33 @@ function CounterFinishSwatch({ finish = {}, active = false, disabled = false, on
   );
 }
 
+const compactCounterType = 'asset-banque-accueil-blanc-0-5m-signa-mvghqhov';
+const receptionCounterGroupType = 'variant-group-banque-d-accueil-mrbz9qw8';
+
+function catalogWithSignatureCompactCounter(catalog, salonLabel) {
+  if (!isSignaturePackLabel(salonLabel)) return catalog;
+  const compact = catalog.find(entry => entry.type === compactCounterType);
+  if (!compact) return catalog;
+  return catalog.map(entry => {
+    if (entry.type !== receptionCounterGroupType) return entry;
+    const dimensions = entry.dimensions || {};
+    const variantAssets = dimensions.variantAssets || [];
+    const configOptions = dimensions.configOptions || [];
+    const sizeOption = configOptions.find(option => option.type === 'select'
+      && option.choices?.some(choice => isWoodReceptionDeskItem(choice.entry)));
+    return {
+      ...entry,
+      dimensions: {
+        ...dimensions,
+        variantAssetTypes: uniqueTextValues([...(dimensions.variantAssetTypes || []), compact.type]),
+        variantAssets: variantAssets.some(variant => variant.type === compact.type) ? variantAssets : [...variantAssets, compact],
+        configOptions: configOptions.map(option => option !== sizeOption || option.choices.some(choice => choice.assetType === compact.type)
+          ? option : { ...option, choices: [...option.choices, { id: compact.type, label: '50 cm', assetType: compact.type, entry: compact }] }),
+      },
+    };
+  });
+}
+
 function counterVariantOptions(catalog = [], salonLabel = '') {
   const group = catalog.find((entry) => isVariantGroupEntry(entry) && isCounterVariantGroup(entry));
   if (group) {
@@ -5743,6 +5773,7 @@ function counterSizeLabel(variant = {}) {
   const size = itemDefaultSize(variant.entry || {});
   const width = Number(size?.[0] || 0);
   const raw = width || Number((text.match(/(\d+(?:[,.]\d+)?)\s*m/) || [])[1]?.replace(',', '.') || 0);
+  if (raw > 0 && raw < 0.75) return '50 cm';
   if (raw >= 1.85) return '2 mètres';
   if (raw >= 1.25) return '1 mètre 50';
   return '1 mètre';
@@ -5750,6 +5781,7 @@ function counterSizeLabel(variant = {}) {
 
 function counterSizeShortLabel(variant = {}) {
   const label = counterSizeLabel(variant);
+  if (label === '50 cm') return label;
   if (label.includes('50')) return '1,5 m';
   if (label.includes('2')) return '2 m';
   return '1 m';
@@ -7227,7 +7259,12 @@ function ItemConfiguratorModal({ mode, scene, entry, item, salonLabel, visualCon
   const extraOptions = itemConfigExtraOptions(catalogEntry);
   const colorOptions = itemConfigColorOptions(catalogEntry);
   const defaultVariant = variants.find((variant) => variant.isDefault) || variants[0];
-  const [format, setFormat] = useState(initialOptions.variantId || initialOptions.format || defaultVariant?.id || 'standard');
+  const [format, setFormat] = useState(() => {
+    const saved = initialOptions.variantId || initialOptions.format;
+    return variants.find(variant => variant.id === saved)?.id
+      || (isVariantGroup ? variants.find(variant => variant.assetType === item?.type)?.id : null)
+      || defaultVariant?.id || 'standard';
+  });
   const [selectedExtras, setSelectedExtras] = useState(() => {
     const previous = initialOptions.extraOptions || {};
     return normalizedExtraChoices(extraOptions, extraOptions.reduce((acc, option) => {
@@ -11221,7 +11258,7 @@ function signatureHeadTopVisualRow(visualLabel = 'Logo en partie haute') {
 }
 
 function signatureHeadLowerVisualRow(label = 'Inclus') {
-  return { visualLabel: 'Partie basse — Visuel lumineux', aspectRatio: 546 / 2908, badge: label, uploadSubtitle: '546 × 2908 mm · PNG, JPG ou PDF',
+  return { visualLabel: 'Partie basse — Visuel lumineux', aspectRatio: 460 / 2130, badge: label, uploadSubtitle: '460 × 2130 mm · PNG, JPG ou PDF',
     description: 'Visuel standard inclus tant qu’aucun fichier n’est importé.' };
 }
 
@@ -26389,12 +26426,13 @@ function SignatureArchFootprint({ item, standDepth = 0, standWidth = 0, layout }
   const imageUrl = item?.options?.signatureArchColorImage || '';
   const texture = useRepeatedTexture(imageUrl, width, depth);
   const color = item?.options?.signatureArchColorHex || '#bebebe';
-  const y = 0.014 - floorItemBaseY(item);
+  // Keep the carpet flush so thin furniture bases are not buried under it.
+  const y = -floorItemBaseY(item);
 
   return (
     <mesh receiveShadow raycast={() => null} position={[centerX, y, centerZ]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
       <planeGeometry args={[width, depth]} />
-      <meshStandardMaterial color={texture ? '#ffffff' : color} map={texture || null} roughness={0.88} allowOverride={false} />
+      <meshStandardMaterial color={texture ? '#ffffff' : color} map={texture || null} roughness={0.88} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} allowOverride={false} />
     </mesh>
   );
 }
@@ -27387,7 +27425,7 @@ function fitSignatureHeadStandardImage(mesh, item = {}, texture = null) {
 }
 
 function partitionHeadMainImageCoverSize(item = {}) {
-  if (isSignaturePartitionHeadItem(item)) return [546, 2908];
+  if (isSignaturePartitionHeadItem(item)) return [460, 2130];
   return isSmclPartitionHeadItem(item) ? [947, 593] : [474, 296];
 }
 

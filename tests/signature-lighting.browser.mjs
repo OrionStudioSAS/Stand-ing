@@ -94,6 +94,7 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
                 .sub(node.localToWorld(new Vector3())).x;
               const carpet = node.children.find(child => child.geometry?.type === 'PlaneGeometry');
               window.renderedArchCarpetDepth = carpet?.geometry.parameters.height;
+              window.renderedArchCarpetHeight = carpet?.position.y;
             }
             if (!node.userData.itemId?.startsWith('auto-spot-')) return;
             let model = false;
@@ -197,6 +198,7 @@ try {
   await page.getByRole('button', { name: 'Arche', exact: true }).click();
   await wallSelector.getByRole('button', { name: 'Gauche', exact: true }).click();
   await page.waitForFunction(() => window.lightingState.items.some(item => item.options?.signatureArchWall === 'left') && window.renderedArchCarpetDepth === 6.5);
+  assert.equal(await page.evaluate(() => Math.abs(window.renderedArchCarpetHeight)), 0, "The arch carpet sits flush with furniture feet");
   await page.getByRole('button', { name: 'Signature sans arche' }).click();
   await page.waitForFunction(type => window.lightingState?.items.some(item => item.type === type)
     && window.savedLightingScene?.options.signaturePresetArchInitialized, archType);

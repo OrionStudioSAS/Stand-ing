@@ -190,7 +190,7 @@ test('Signature heads use their LED material for each uploaded image, not the ot
   ]) loadFunction(name, context);
   const head = { label: 'Tête de cloison Signature', dimensions: { packs: ['Signature'] } };
   assert.equal(context.partitionHeadMainImageMaterial(head), 'led_5500k#4');
-  assert.deepEqual(Array.from(context.partitionHeadMainImageCoverSize(head)), [546, 2908]);
+  assert.deepEqual(Array.from(context.partitionHeadMainImageCoverSize(head)), [460, 2130]);
   assert.equal(context.isPartitionHeadMainImageMaterial('led_5500k#4', null, head), true);
   assert.equal(context.isPartitionHeadMainImageMaterial('led_5500k#40', null, head), false);
   assert.equal(context.isPartitionHeadMainImageMaterial('laminate_d02_120cm#2', null, head), false);

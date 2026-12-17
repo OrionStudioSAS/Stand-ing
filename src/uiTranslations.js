@@ -97,7 +97,7 @@ export const englishUi = {
   "Le fond de couleur correspond à votre secteur d'activité et ne peut être modifié.": 'The background colour matches your business sector and cannot be changed.',
   'Votre enseigne / nom de société ou logo': 'Your sign / company name or logo',
   'Partie basse — Visuel lumineux': 'Lower section — backlit artwork',
-  '546 × 2908 mm · PNG, JPG ou PDF': '546 × 2908 mm · PNG, JPG or PDF',
+  '460 × 2130 mm · PNG, JPG ou PDF': '460 × 2130 mm · PNG, JPG or PDF',
   '500 × 350 mm · PNG, JPG ou PDF': '500 × 350 mm · PNG, JPG or PDF',
   'En option, le logo remplace le nom et l’emplacement. Le prix couvre les deux têtes de cloison.': 'The optional logo replaces the company name and stand location. The price covers both partition heads.',
   'Visuel standard inclus tant qu’aucun fichier n’est importé.': 'The standard artwork is included until you upload a file.',

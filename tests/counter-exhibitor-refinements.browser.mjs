@@ -43,7 +43,7 @@ const server = await createServer({ logLevel: 'error', server: { host: '127.0.0.
   },
   load(id) {
     if (id === appId) return source.replace("createRoot(document.getElementById('root')).render(<App />);",
-      'export {CounterOptionCard,ItemConfiguratorModal,PartitionHeadOptionCard,PrestigeSignageOptionCard,AdminClientsView,calculateScenePricing};');
+      'export {CounterOptionCard,ItemConfiguratorModal,PartitionHeadOptionCard,PrestigeSignageOptionCard,AdminClientsView,calculateScenePricing,catalogWithSignatureCompactCounter,itemConfigVariants,variantGroupMemberTypes,assetToCatalogEntry};');
     if (id === pageId) return harness;
     if (id === storeId) return store;
   },
@@ -60,6 +60,27 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__counter-refinements__`);
+  const bank = JSON.parse(await readFile('tests/__tmp-demo-bank.json', 'utf8'));
+  const counterAssets = bank.filter(asset => asset.type.includes('banque-accueil-') || asset.type === 'variant-group-banque-d-accueil-mrbz9qw8');
+  const signatureSizes = await page.evaluate(async (assets) => {
+    const api = await import('/src/__counter-refinements-app.jsx');
+    const original = assets.map(asset => api.assetToCatalogEntry(asset, assets));
+    const signature = api.catalogWithSignatureCompactCounter(original, 'Signature');
+    const group = signature.find(entry => entry.type.startsWith('variant-group-'));
+    const sizes = api.itemConfigVariants(group, 'Signature');
+    return {
+      labels: sizes.map(variant => variant.label),
+      defaultLabel: sizes.find(variant => variant.isDefault)?.label,
+      hidesStandalone: api.variantGroupMemberTypes(signature).has(sizes[0].assetType),
+      unchangedOtherPacks: api.catalogWithSignatureCompactCounter(original, 'Équipé') === original,
+    };
+  }, counterAssets);
+  assert.deepEqual(signatureSizes, {
+    labels: ['50 cm', '1 m', '1,5 m', '2 m'],
+    defaultLabel: '1 m',
+    hidesStandalone: true,
+    unchangedOtherPacks: true,
+  });
   const pack = page.getByLabel('Pack test');
   for (const value of ['Confort', 'Prestige', 'Équipé']) {
     await pack.selectOption(value);
