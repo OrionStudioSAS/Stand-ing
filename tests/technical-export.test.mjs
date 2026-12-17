@@ -50,6 +50,60 @@ function runtime() {
 const imageUrl = 'https://storage.example/scene-options/counter-preview.jpg';
 const counter = (id, options = {}) => ({ id, type: 'counter', label: 'Comptoir accueil', x: 0, z: 0, dimensions: { width: 1, depth: 0.5 }, options: { binary3Enabled: true, binary3ImageUrl: imageUrl, ...options } });
 
+test('AMCO uses billed furniture quantities, not the pictograms or included pack items', () => {
+  const { api } = runtime();
+  const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  for (const name of ['technicalBillableFurniture', 'isFurnitureInsuranceEligible', 'configuredMarketCategory']) {
+    const start = appSource.indexOf(`function ${name}(`);
+    vm.runInContext(appSource.slice(start, appSource.indexOf('\n}\n', start) + 2), api);
+  }
+  const furnitureCategory = { category: 'Mobilier' };
+  const items = [
+    { type: 'chair', label: 'Chaise', dimensions: furnitureCategory },
+    { type: 'table', label: 'Table', dimensions: furnitureCategory },
+    { type: 'high-table', label: 'Mange-debout', dimensions: furnitureCategory },
+    { type: 'included', label: 'Fauteuil inclus', dimensions: furnitureCategory },
+    { type: 'sign', label: 'Enseigne', dimensions: { category: 'Signalétique' } },
+    { type: 'arch', label: 'Arche', dimensions: furnitureCategory },
+  ];
+  const bill = (type, quantity, total) => ({ type, quantity, total });
+  const billed = [bill('chair', 4, 288), bill('table', 1, 93), bill('high-table', 2, 130),
+    bill('included', 1, 0), bill('sign', 1, 90), bill('arch', 1, 300),
+    bill('mandatory-furniture-insurance', 1, 31.22), bill('pack-allowance', 1, -100)];
+  let recalculated = false;
+  Object.assign(api, {
+    isHiddenIncludedCounterItem: () => false, isHiddenPrestigeBaseItem: () => false, isPrestigeScene: () => false,
+    normalizeTextValue: (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(),
+    shopCartItemVisible: () => true,
+    findCatalogEntry: (catalog, type) => catalog.find(entry => entry.type === type),
+    purchaseOrderDisplayLabel: label => label,
+    sceneOfferLabel: () => 'Confort',
+    calculateScenePricing: () => { recalculated = true; return { lines: billed }; },
+  });
+  const expected = [
+    { label: 'Chaise', quantity: 4 }, { label: 'Table', quantity: 1 }, { label: 'Mange-debout', quantity: 2 },
+  ];
+  const from = (scene) => JSON.parse(JSON.stringify(api.technicalBillableFurniture(scene, items, items)));
+  assert.deepEqual(from({ source_payload: { pricing: { lines: billed } } }), expected);
+  assert.deepEqual(from({ source_payload: { pricing: { lines: [] } } }), []);
+  assert.equal(recalculated, false);
+  assert.deepEqual(from({}), expected);
+  assert.equal(recalculated, true);
+});
+
+test('reserve electrical filtering follows the room geometry and the mounted face', () => {
+  const { api } = runtime();
+  const floor = { reserveFootprints: [{ x: 0, z: 0, width: 2, depth: 1, rotation: 90 }] };
+  const inside = (item) => api.technicalItemInReserve(item, floor, 6, 4);
+  assert.equal(inside({ x: .1, z: .9 }), true);
+  assert.equal(inside({ x: .9, z: .1 }), false);
+  assert.equal(inside({ x: .1, z: .9, ceilingMounted: true }), false);
+  const mounted = { type: 'screen', x: 0, wall: 'object-wall:reserve', modelSize: [1, .6, .08],
+    wallSurface: { orientation: 'z', centerAxis: 0, normalAxis: .5, length: 1 } };
+  assert.equal(inside({ ...mounted, wallSide: -1 }), true);
+  assert.equal(inside({ ...mounted, wallSide: 1 }), false);
+});
+
 test('the BAT displays the Bois label for legacy Nebraska oak selections', () => {
   const { api } = runtime();
   const item = counter('oak', { binary2ColorName: 'H3331 Chêne Nebraska naturel ST10' });

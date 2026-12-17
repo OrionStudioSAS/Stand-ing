@@ -499,4 +499,4 @@
 @media (prefers-reduced-motion: reduce) {
   .stn-nav .panel, .stn-drawer, .stn-scrim, .stn-toast { animation: none; }
 }
-.stn-drawer .l-name .l-qty { font-weight: 600; color: var(--brand); white-space: nowrap; }
+.stn-drawer .l-name .l-qty { display: inline-block; margin-inline-start: 6px; padding: 1px 5px; border-radius: 4px; background: #eaf1fa; color: var(--brand); font-size: .82em; font-weight: 700; white-space: nowrap; }

@@ -140,13 +140,13 @@ try {
       id: 'coffee', type: 'asset-nespresso', label: 'Machine à café',
       x: shelf.x, z: shelf.z + .015, modelSize: [.5, .25, .32], rotation: 0,
     }, [reserve]);
-    const movedScene = { ...scene, items: [placed], options: { ...scene.options, reserveItemOverrides: { [reserve.id]: { x: reserve.x + .5 } } } };
+    const movedScene = { ...scene, items: [{ ...placed, y: .9415 }], options: { ...scene.options, reserveItemOverrides: { [reserve.id]: { x: reserve.x + .5 } } } };
     const bat = api.sceneAllAdminItems(movedScene, catalog).find(item => item.id === placed.id);
     return { before: placed, bat, doesFit: !api.collidesWithScene(placed, [reserve], placed.id, 6, 4) };
   }, assets);
   assert.equal(shelfOnBat.doesFit, true, 'Coffee fits the shelf in the catalog reserve');
-  close(shelfOnBat.before.y, .9415, 'Coffee is on the first shelf');
-  close(shelfOnBat.bat.y, .9415, 'BAT retains the shelf height');
+  close(shelfOnBat.before.y, 1.8, 'Coffee is on the top shelf');
+  close(shelfOnBat.bat.y, 1.8, 'A saved machine on the lower shelf moves to the top');
   close(shelfOnBat.bat.x, shelfOnBat.before.x + .5, 'BAT follows the moved reserve');
   console.log(`Reserve placement: ${runs.length} cases across four packs, all sizes, layouts, preview and BAT OK`);
 } finally {

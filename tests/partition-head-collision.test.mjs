@@ -20,6 +20,7 @@ function loadFunction(name, context) {
 function collisionContext() {
   const context = vm.createContext({ squareHangingSignSize, hangingSetbackMeters, reserveDoorCoverSurfaces, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, signatureArchVariant, isSignatureLedArch, signatureArchFitsDepth,
     collisionPadding: 0,
+    reserveShelfHeight: 1.8,
     automaticMeterCoverItems: [],
     wallThickness: 0.06,
     fixedWallHeight: 2.5,
@@ -687,13 +688,13 @@ test('Reserve appliances fit at floor level; only the 140 L fridge fits beneath 
 
   const onShelf = context.placeCountertopAccessory({ ...coffee, z: -.30 }, [room]);
   assert.equal(onShelf.z, coffee.z);
-  assert.equal(onShelf.y, .9415);
+  assert.equal(onShelf.y, 1.8);
   assert.equal(blocked(onShelf, [room, lowFridge]), false, 'Coffee can sit above the fridge');
   assert.equal(context.placeCountertopAccessory({ ...coffee, dimensions: { size: [.5, .25, .35] } }, [room]).y, 0);
   assert.equal(context.resolveSurfaceAttachments([onShelf], true)[0], onShelf, 'Hydration preserves placement until the reserve is assembled');
   const [moved] = context.resolveSurfaceAttachments([onShelf, { ...room, x: 1 }]);
   assert.equal(moved.x, 1);
-  assert.equal(moved.y, .9415);
+  assert.equal(moved.y, 1.8);
   assert.equal(context.resolveSurfaceAttachments([moved])[0].surfaceHostId, null);
 });
 

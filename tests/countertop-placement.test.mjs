@@ -15,6 +15,8 @@ function loadFunction(name, context) {
 function placementContext() {
   const context = vm.createContext({ electricalWallClearance, electricalClearanceRect, applyElectricalClearance,
     collisionPadding: 0,
+    reserveShelfHeight: 1.8,
+    fixedWallHeight: 2.5,
     isWallItem: () => false,
     isCeilingMountedItem: () => false,
     isWallTopSnapItem: () => false,
@@ -41,7 +43,7 @@ function placementContext() {
     'hasReserveShelfHeightSeparation',
     'placeCountertopAccessory', 'resolveSurfaceAttachments', 'itemHardCollisionBox',
     'itemCollisionBox', 'boxesOverlap', 'collidesWithScene', 'isSameSceneTransform',
-    'updateSceneItemWithCollision',
+    'updateSceneItemWithCollision', 'isReserveBinItem',
   ]) loadFunction(name, context);
   return context;
 }

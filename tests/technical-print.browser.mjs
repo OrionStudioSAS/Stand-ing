@@ -43,6 +43,11 @@ try {
     );
     items.push({ sourceOptions: {}, sourceFloor: { footprintEnabled: false, reserveFootprints: [{ x: -2.8, z: -1.1, width: 1, depth: 1 }] } });
     const input = { width: 7, depth: 3.5, layout: 'u', items, catalog, documentInfo: { title: 'Société test', salon: 'SMCL 2026', hall: '3', stand: 'A-12', aisleNumber: 'A', aisleSide: 'right' } };
+    input.amcoRows = [
+      { label: 'Chaise facturée', quantity: 4 }, { label: 'Table basse', quantity: 2 },
+      { label: 'Mange-debout', quantity: 3 }, { label: 'Comptoir', quantity: 1 },
+      { label: 'Dernier meuble', quantity: 5 },
+    ];
     window.batInput = input;
     const svgPages = await window.exporter.createTechnicalPlanSvgPages(input);
     const orientations = Object.fromEntries(['reception', 'tv'].map((id) => {
@@ -51,6 +56,7 @@ try {
       return [id, [matrix.a, matrix.b, matrix.c, matrix.d]];
     }));
     const svg = svgPages[0];
+    const amco = [...svg.querySelectorAll('[data-bat-text-role="amco-furniture"]')].map(node => node.textContent);
     const lightning = [...svg.querySelectorAll('circle[fill="#22346e"]')].map(node => node.closest('svg'));
     const hex = svg.querySelector('[data-bat-id="hex-sign"]');
     const hexCenter = hex.querySelector('g[transform]').transform.baseVal.consolidate().matrix.e;
@@ -109,9 +115,10 @@ try {
     const longPages = await window.exporter.createTechnicalPlanSvgPages({ ...input, items: longItems });
     const unsafe = new XMLSerializer().serializeToString(window.svgTools.sanitizeTechnicalSvg('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script><image href="https://invalid.example/image"/><path style="fill:url(https://invalid.example/a)" d="M0 0L10 10"/></svg>'));
     const encode = (blob) => new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsDataURL(blob); });
-    return { pdf: await encode(pdf), type: pdf.type, pages: svgPages.map((svg) => new XMLSerializer().serializeToString(svg)), longPages: longPages.map((svg) => svg.textContent), orientations, unsafe, isLeftOfHex, hexSpanAnchored, lightningCount: lightning.length, customHeadExported, kitResult };
+    return { pdf: await encode(pdf), type: pdf.type, pages: svgPages.map((svg) => new XMLSerializer().serializeToString(svg)), longPages: longPages.map((svg) => svg.textContent), orientations, unsafe, isLeftOfHex, hexSpanAnchored, lightningCount: lightning.length, customHeadExported, kitResult, amco };
   });
   assert.equal(result.type, 'application/pdf');
+  assert.deepEqual(result.amco, ['4 ×', 'Chaise facturée', '2 ×', 'Table basse', '3 ×', 'Mange-debout', '1 ×', 'Comptoir', '5 ×', 'Dernier meuble']);
   assert.equal(result.pages.length, 1);
   assert.match(result.pages[0], /<text[^>]*transform="matrix\(0 1 -1 0 [^"]+\)"[^>]*>Allée A<\/text>/);
   assert.equal(result.pages[0].match(/<svg/g).length, 11, 'Original pictograms, logo and lightning stay vector');
@@ -162,36 +169,32 @@ try {
       ['Bloc 3 Étagères', 90, -2.7, -1.6],
       ['Bloc 3 Etageres + Multiprise', 0, 2.6, -1.7],
     ]) {
+      const appliance = { label: 'Machine à café', modelSize: [.5, .25, .32],
+        dimensions: { batPictoUrl: picto, batElectricalPictoUrl: picto } };
       const svg = await window.exporter.createTechnicalPlanSvg({ width: 6, depth: 4, layout: 'u', catalog: [], items: [
         { id: 'reserve', label: 'Réserve', isGroup: true, x, z, children: [
-          { id: 'shelves', label, rotation, modelSize: [.95, 1.8, .33], dimensions: { batPictoUrl: picto } },
-          { id: 'cabinet', label: 'Coffret Électrique v2', x: .07, z: .14, dimensions: { category: 'Électricité' } },
+          { id: 'shelves', label, rotation, modelSize: [.95, 1.8, .33], dimensions: { batPictoUrl: picto, batElectricalPictoUrl: picto } },
+          { id: 'cabinet', label: 'Coffret Électrique v2', x: .07, z: .14, dimensions: { category: 'Électricité', batPictoUrl: picto } },
           { id: 'partition', label: 'Cloison', z: .4, modelSize: [1, 2.5, .06] },
         ] },
+        { ...appliance, id: 'in-reserve', x, z },
+        { ...appliance, id: 'out-of-reserve', x: 0, z: .75 },
+        { id: 'marker', sourceOptions: {}, sourceFloor: { reserveFootprints: [{ x, z, width: 1, depth: 1 }] } },
       ] });
       const block = svg.querySelector('[data-bat-id="reserve-shelves"] g[transform]').transform.baseVal.consolidate().matrix;
-      document.body.append(svg);
-      const cabinetRect = svg.querySelector('[data-bat-id="reserve-shelves"] rect[fill="#115588"]').getBoundingClientRect();
-      const dimensions = [...svg.querySelectorAll('[data-bat-text-role="reserve-cabinet-dimension"]')].map(node => {
-        const transform = node.transform.baseVal.consolidate().matrix;
-        const origin = svg.createSVGPoint().matrixTransform(node.getScreenCTM());
-        const vertical = Math.abs(transform.b) > .5;
-        // The vertical witness starts at the cabinet SVG, not the hidden GLB or the front partition.
-        const anchored = !vertical || (Math.abs(origin.x - (cabinetRect.left + cabinetRect.width / 2)) < 1
-          && Math.abs(origin.y - (cabinetRect.top + cabinetRect.height / 2)) < 1);
-        return [node.textContent, vertical ? 'vertical' : 'horizontal', anchored, node.getAttribute('fill')];
-      });
-      result.push({ rotation: [block.a, block.b, block.c, block.d], dimensions,
+      result.push({ rotation: [block.a, block.b, block.c, block.d],
+        cabinetDimensions: svg.querySelectorAll('[data-bat-text-role="reserve-cabinet-dimension"]').length,
         cabinetDrawn: Boolean(svg.querySelector('[data-bat-id="reserve-cabinet"]')),
+        coffeeDrawn: Boolean(svg.querySelector('[data-bat-id="in-reserve"]')),
+        overlays: [...svg.querySelectorAll('[data-bat-layer="electrical-overlay"]')].map(node => node.getAttribute('data-bat-id')),
         genericDimensions: svg.querySelectorAll('[data-bat-text-role="electrical-dimension"]').length });
-      svg.remove();
     }
     return result;
   });
-  assert.deepEqual(reserveCabinetChecks, [
-    { rotation: [0, 1, -1, 0], dimensions: [['250', 'horizontal', true, '#0057a8'], ['265', 'vertical', true, '#0057a8']], cabinetDrawn: false, genericDimensions: 0 },
-    { rotation: [-1, 0, 0, -1], dimensions: [['265', 'horizontal', true, '#0057a8'], ['250', 'vertical', true, '#0057a8']], cabinetDrawn: false, genericDimensions: 0 },
-  ]);
+  assert.deepEqual(reserveCabinetChecks, [[0, 1, -1, 0], [-1, 0, 0, -1]].map(rotation => ({
+    rotation, cabinetDimensions: 0, cabinetDrawn: false, coffeeDrawn: true,
+    overlays: ['out-of-reserve'], genericDimensions: 2,
+  })));
   const floorCheck = await page.evaluate(async (savePdf) => {
     const layouts = [];
     for (const [layout, extension] of [['back', 0], ['left', .06], ['right', .06], ['u', .06]]) {

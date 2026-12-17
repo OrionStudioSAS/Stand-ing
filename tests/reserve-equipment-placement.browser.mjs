@@ -70,7 +70,7 @@ try {
       return {
         fountainInside: Boolean(placedFountain && api.itemInsideReserve(placedFountain, [reserve])),
         fountainFree: Boolean(placedFountain && !api.collidesWithScene(placedFountain, scene, 'fountain', width, depth)),
-        coffeeOnShelf: Boolean(placedCoffee?.surfaceHostId?.startsWith(`reserve-shelf:${reserve.id}:`)),
+        coffeeOnShelf: Boolean(placedCoffee?.surfaceHostId?.startsWith(`reserve-shelf:${reserve.id}:`) && placedCoffee.y === 1.8),
         fountainStartsOutside: !api.itemInsideReserve(fountain, [reserve]),
         binBlocks: api.collidesWithScene(chairOnBin, [parkedBin], 'chair', width, depth),
         fridge220: Boolean(fridge220), fridge140: Boolean(fridge140),

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const api = vm.createContext({ Map, Number, String });
-for (const name of ['groupValidationRows', 'validationBadgeAmount', 'validationBadgeText', 'validationMoney', 'roundCurrency']) {
+for (const name of ['billableCartGroups', 'cartGroupQuantity', 'groupCartRecapRows', 'groupValidationRows', 'validationBadgeAmount', 'validationBadgeText', 'validationMoney', 'roundCurrency']) {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0, name);
   vm.runInContext(source.slice(start, source.indexOf('\n}\n', start) + 2), api);
@@ -35,4 +35,18 @@ test('paid identical rows add their prices; different details or attached option
     ['head-r', 1, 'Inclus'], ['head-l', 1, '+ 945€'],
   ]);
   assert.equal(api.validationBadgeAmount('+ 1 416,50€'), 1416.5);
+});
+
+test('the cart omits included rows but keeps the paid options attached to them', () => {
+  const rows = [
+    { id: 'chairs', badge: '+ 144€', quantity: 2 },
+    { id: 'included-desk', badge: 'Inclus', badgeTone: 'included' },
+    { id: 'logo', badge: '+ 30€', option: true, quantity: 1 },
+    { id: 'free-strip', badge: 'Inclus', option: true },
+    { id: 'free-arch', badge: '+ 0€' },
+    { id: 'discount', badge: '− 25€', discount: true },
+  ];
+  const groups = api.billableCartGroups(rows);
+  assert.deepEqual(plain(groups).map(({ row, children }) => [row.id, children.length]), [['chairs', 0], ['logo', 0], ['discount', 0]]);
+  assert.equal(api.cartGroupQuantity(groups), 3);
 });

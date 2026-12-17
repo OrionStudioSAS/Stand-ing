@@ -1896,12 +1896,9 @@ function ConfiguratorApp({ initialScene, isAdminViewer = false, forceReadOnly = 
     includedLedSpotCount: ledSpotCapacity,
   }), [area, availableCatalog, visibleSceneItems, assetPackLabel, initialScene, width, depth, layout, selectedTechnicalFloor, selectedCarpetColor, selectedCarpetFootprintColor, genericCarpetFootprintEnabled, selectedWallFabricColor, effectiveDefaultColorOptions, wallCovers, wallCoverSurfaces, carpetGroupConfigOptionsList, carpetConfigOptions, thickCarpetEnabled, thickFootprintArea, isSignatureStand, ledRailsEnabled, ledSpotCount, ledSpotCapacity]);
   const estimatedTotal = scenePricing.total;
-  // Automatic items (partition heads, reserve, LED…) stay out of the cart unless they are billed.
-  const cartItems = useMemo(() => visibleSceneItems.filter((item) => {
-    const price = cartItemPrice(item, findCatalogEntry(availableCatalog, item.type) || item, assetPackLabel, scenePricing, visibleSceneItems, availableCatalog);
-    if (!shopCartItemVisible(item)) return price > 0;
-    return !isSignatureStand || price > 0;
-  }), [visibleSceneItems, isSignatureStand, assetPackLabel, scenePricing, availableCatalog]);
+  const cartItems = useMemo(() => visibleSceneItems.filter((item) =>
+    cartItemPrice(item, findCatalogEntry(availableCatalog, item.type) || item, assetPackLabel, scenePricing, visibleSceneItems, availableCatalog) > 0),
+  [visibleSceneItems, assetPackLabel, scenePricing, availableCatalog]);
 
   const currentScenePayload = (status, clientStatus, overrides = {}) => {
     const nextContactDetails = overrides.contactDetails || contactDetails;
@@ -6944,6 +6941,20 @@ function groupCartRecapRows(rows = []) {
   return groups;
 }
 
+function billableCartGroups(rows = []) {
+  const hasAmount = (row) => (row.amountTotal ?? validationBadgeAmount(row.badge) ?? 0) !== 0;
+  return groupCartRecapRows(rows).flatMap(({ row, children }) => {
+    const billableChildren = children.filter(hasAmount);
+    // A paid option on included furniture still belongs in the cart, not under an unrelated item.
+    return hasAmount(row) ? [{ row, children: billableChildren }]
+      : billableChildren.map((child) => ({ row: child, children: [] }));
+  });
+}
+
+function cartGroupQuantity(groups = []) {
+  return groups.reduce((sum, { row }) => sum + (row.discount ? 0 : (row.quantity || 1)), 0);
+}
+
 function CartRecapThumb({ row, small = false }) {
   const hasVisual = Boolean(row.imageUrl || row.swatchImage);
   if (small && !hasVisual) return <span className="thumb sm empty" aria-hidden="true" />;
@@ -6960,7 +6971,7 @@ function CartRecapLine({ row, readOnly, onAction, small = false }) {
     <div className={`line${small ? ' line-child' : ''}`} data-cart-row={row.id}>
       <CartRecapThumb row={row} small={small} />
       <div>
-        <p className="l-name">{tr(row.label)}{row.quantity > 1 ? <span className="l-qty"> × {row.quantity}</span> : null}</p>
+        <p className="l-name">{tr(row.label)}{!row.discount && (!small || row.quantity > 1) && <span className="l-qty"> × {formatNumber(row.quantity || 1)}</span>}</p>
         {row.detail && <p className="l-detail">{tr(row.detail)}</p>}
         {row.visualStatus && <p className={`l-visual ${row.visualStatus.tone}`}>{tr(row.visualStatus.label)}</p>}
         {!small && !readOnly && (row.onOpen || row.onRemove) && (
@@ -7009,12 +7020,14 @@ function HeaderCartMenu({ items, total, pricing, recapProps = null, readOnly, st
     };
   }, [cartOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Same rows as the step-4 recap: the cart is a quick view of it.
+  // Step 4 keeps the full recap; the cart shows only charges and credits.
   const sectionRows = cartOpen && recapProps ? buildValidationSectionRows(recapProps) : null;
-  const sections = sectionRows ? VALIDATION_SECTIONS.filter((section) => sectionRows[section.id].length > 0) : [];
+  const sections = sectionRows ? VALIDATION_SECTIONS.map((section) => ({
+    ...section, groups: billableCartGroups(sectionRows[section.id]),
+  })).filter((section) => section.groups.length > 0) : [];
   const count = items?.length || 0;
   const articles = tr(`${count} article${count > 1 ? 's' : ''}`);
-  const rowCount = sections.reduce((sum, section) => sum + sectionRows[section.id].filter((row) => !row.option && !row.discount).reduce((rowSum, row) => rowSum + (row.quantity || 1), 0), 0);
+  const rowCount = sections.reduce((sum, section) => sum + cartGroupQuantity(section.groups), 0);
   const allowance = pricing?.packBenefits?.mode === 'allowance';
   const allowanceAmount = Number(pricing?.allowanceAmount || 0);
   const allowanceUsed = Math.min(allowanceAmount, Number(pricing?.allowanceApplied || 0));
@@ -7069,8 +7082,8 @@ function HeaderCartMenu({ items, total, pricing, recapProps = null, readOnly, st
 
               {sections.map((section) => (
                 <React.Fragment key={section.id}>
-                  <p className="group-title">{tr(section.title)}<span>{sectionRows[section.id].filter((row) => !row.option && !row.discount).reduce((sum, row) => sum + (row.quantity || 1), 0)}</span></p>
-                  {groupCartRecapRows(sectionRows[section.id]).map(({ row, children }) => (
+                  <p className="group-title">{tr(section.title)}<span>{cartGroupQuantity(section.groups)}</span></p>
+                  {section.groups.map(({ row, children }) => (
                     <CartRecapGroup key={row.id} row={row} subRows={children} readOnly={readOnly} onAction={runAndClose} />
                   ))}
                 </React.Fragment>
@@ -9461,7 +9474,7 @@ function buildValidationSectionRows({
     const isManual = String(line.type || '').startsWith('admin-manual-');
     return {
       id: `line-${line.type}-${index}`,
-      label: isCounterLogo ? 'Logo comptoir accueil' : line.label,
+      label: isCounterLogo ? 'Logo comptoir accueil' : (line.label === line.type && sourceItem?.label ? sourceItem.label : line.label),
       detail: isCounterLogo ? '' : uniqueTextValues([
         ...(isManual ? [`${formatNumber(line.quantity)} × ${validationMoney(line.unitPrice, true)} € HT`, line.reference ? `Réf. ${line.reference}` : '', 'Ajouté par Stand-ING'] : []),
         ...(Array.isArray(line.optionLines) ? line.optionLines : []),
@@ -9469,13 +9482,13 @@ function buildValidationSectionRows({
       ]).slice(0, isManual ? 3 : 2).join(' · '),
       imageUrl: isManual ? validDisplayImageUrl(line.thumbnailUrl) || validationItemImage(null, entry, catalog) : isCounterLogo ? validationCounterLogoImage(sourceItem, entry, catalog) : validationItemImage(sourceItem, entry, catalog),
       badge: priceBadge(line.total),
-      badgeTone: isSignatureStand || Number(line.total || 0) > 0 ? 'price' : 'included',
+      badgeTone: isSignatureStand || Number(line.total || 0) !== 0 ? 'price' : 'included',
       visualStatus: isCounterLogo ? validationCounterLogoVisualStatus(sourceItem) : null,
       onOpen: sourceItem ? () => onOpenItem?.(sourceItem) : null,
       option: !isCounterLogo && Boolean(associatedItem || String(line.type || '').startsWith('global-option-')),
       discount: Number(line.total || 0) < 0,
       // Several billed objects of one type share one line: show "× 2" next to the line total.
-      quantity: !associatedItem && !isManual && billableItems.length > 1 ? billableItems.length : undefined,
+      quantity: !associatedItem && (isManual || billableItems.length) ? Number(line.quantity || 0) || billableItems.length : undefined,
     };
   };
   const pushAssociatedOptionRows = (parentItem, parentEntry, parentSection) => {
@@ -18877,14 +18890,37 @@ function purchaseOrderOptionLabel(option = '') {
     .trim();
 }
 
+function technicalBillableFurniture(scene, items, catalog) {
+  const visible = items.filter((item) => !isHiddenIncludedCounterItem(item)
+    && !isHiddenPrestigeBaseItem(item, { isPrestigeStand: isPrestigeScene(scene) }));
+  const furniture = new Map(visible.filter((item) => shopCartItemVisible(item)
+    && isFurnitureInsuranceEligible(findCatalogEntry(catalog, item.type), item, true))
+    .map((item) => [item.type, item]));
+  const savedLines = scene.source_payload?.pricing?.lines ?? scene.pricing?.lines;
+  const lines = Array.isArray(savedLines) ? savedLines : calculateScenePricing({
+    catalog, items: visible, salonLabel: sceneOfferLabel(scene), scene,
+  }).lines;
+  const rows = new Map();
+  for (const line of lines) {
+    const item = furniture.get(line.type);
+    const quantity = Number(line.quantity || 0);
+    if (!item || line.mandatory || line.optionForItemId || !(quantity > 0) || !(Number(line.total) > 0)) continue;
+    const label = purchaseOrderDisplayLabel(line.label || item.label, line.optionLines);
+    rows.set(label, (rows.get(label) || 0) + quantity);
+  }
+  return [...rows].map(([label, quantity]) => ({ label, quantity }));
+}
+
 async function sceneTechnicalPlanOptions(scene, assets) {
   await prepareTechnicalExportFonts(scene);
   const catalogEntries = sceneAdminCatalog(assets, scene);
+  const items = sceneAllAdminItems(scene, catalogEntries);
   return {
     width: Number(scene.dimensions?.width || scene.width_m || 4),
     depth: Number(scene.dimensions?.depth || scene.depth_m || 3),
     layout: scene.layout || 'back',
-    items: withTechnicalOptionsMarker(sceneAllAdminItems(scene, catalogEntries), scene, catalogEntries),
+    items: withTechnicalOptionsMarker(items, scene, catalogEntries),
+    amcoRows: technicalBillableFurniture(scene, items, catalogEntries),
     catalog: catalogEntries,
     documentInfo: sceneTechnicalDocumentInfo(scene),
   };
@@ -24029,23 +24065,26 @@ function isOpenReserveShelf(child) {
   return /\bbloc 3 etageres\b/.test(normalizedItemText(child).replace(/[-_]+/g, ' '));
 }
 
+const reserveShelfHeight = 1.8;
+
 function reserveShelfSupports(items) {
   return items.filter(item => item.isGroup && isReserveSceneItem(item)).flatMap(reserve =>
     (reserve.children || []).flatMap((child, index) => {
       if (!isOpenReserveShelf(child)) return [];
       const pose = reserveShelfGeometry(child, reserve);
-      // First usable shelf of the Bloc 3 Etageres GLBs, with or without the power strip.
+      // Keep the support ID stable so existing coffee machines also move to the top shelf.
       return [{
         ...pose, id: `reserve-shelf:${reserve.id}:${reserve.type}:${child.id || index}`,
         shelfSurface: { minX: -.43, maxX: .43, minZ: -.1625, maxZ: .1625 },
-        reserveShelfTop: pose.y + .9415,
+        reserveShelfTop: pose.y + reserveShelfHeight,
       }];
     }));
 }
 
 function fitsCountertopSupport(item, support) {
   return support.reserveShelfTop == null ? accessoryFitsSurface(item, support)
-    : itemGroupBounds(item).height <= .409 && accessoryFitsSurface(item, support, .002);
+    : support.reserveShelfTop + itemGroupBounds(item).height <= fixedWallHeight
+      && accessoryFitsSurface(item, support, .002);
 }
 
 function countertopSupportTop(support) {
@@ -24184,8 +24223,8 @@ function reserveShelfIntersects(itemBox, bottom, top, child, reserve) {
   const intersects = (minX, maxX, minY, maxY) => bottom < pose.y + maxY - .001
     && top > pose.y + minY + .001 && boxesOverlap(box, { minX, maxX, minZ: -.1625, maxZ: .1625 });
   // The shelves are open below 922.5 mm; only the outer uprights occupy that space.
-  return intersects(-.475, -.43, 0, 1.8) || intersects(.43, .475, 0, 1.8)
-    || [[.9225, .9415], [1.35175, 1.37075], [1.781, 1.8]].some(([min, max]) => intersects(-.43, .43, min, max));
+  return intersects(-.475, -.43, 0, reserveShelfHeight) || intersects(.43, .475, 0, reserveShelfHeight)
+    || [[.9225, .9415], [1.35175, 1.37075], [1.781, reserveShelfHeight]].some(([min, max]) => intersects(-.43, .43, min, max));
 }
 
 function reserveInteriorItemFits(item, reserve, width, depth) {

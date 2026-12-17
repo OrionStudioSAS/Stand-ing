@@ -4,8 +4,7 @@ import { resolve } from 'node:path';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 
-// The header cart must list every priced line (floor, ramps, banners, colours, insurance…)
-// and its rows must add up to the total; step 4 must show the floor and its ramps too.
+// The cart lists only priced rows; step 4 keeps the included furniture and options as well.
 const appId = resolve('src/__cart-app.jsx');
 const pageId = resolve('src/__cart-page.jsx');
 const storeId = resolve('src/data/sceneStore.js');
@@ -14,7 +13,7 @@ const shotsDir = process.env.SHOTS_DIR || '';
 const scene = {
   id: 'cart-completeness', offer: 'Confort', salon: 'SMCL 2027', project_name: 'Stand panier',
   dimensions: { width: 5, depth: 4 }, layout: 'u', client_status: 'draft',
-  items: [{ id: 'table-1', type: 'table', label: 'Table', x: 0, z: 0 }],
+  items: [{ id: 'table-1', type: 'table', label: 'Table', x: 0, z: 0, options: { unitPrice: 93 } }],
   options: {
     ledRailsEnabled: false,
     technicalFloorType: 'floor4',
@@ -33,7 +32,9 @@ localStorage.setItem('standing-config-tutorial:cart-completeness', 'done');
 const signature = new URLSearchParams(location.search).get('pack') === 'Signature';
 const arch = { id: 'arch', type: 'arche-signature', label: 'Arche Signature 3 m Spot', dimensions: { size: [1.5, 2.5, 0.5] }, x: 0, z: -1, options: { signatureBaseKey: 'arche', signatureArchSizeM: 3, signatureArchColorName: 'Gris clair', signatureArchColorCode: '1893' } };
 const chairs = [1, 2, 3].map((n) => ({ id: 'chair-' + n, type: 'chair', label: 'Chaise', x: n - 2, z: 1, options: { unitPrice: 120 } }));
-const scene = { ...${JSON.stringify(scene)}, ...(signature ? { offer: 'Signature', items: [arch, ...chairs] } : {}) };
+const base = ${JSON.stringify(scene)};
+const scene = { ...base, ...(signature ? { offer: 'Signature', items: [arch, ...chairs] }
+  : { items: [...base.items, { ...chairs[0], included: true }, ...chairs.slice(1)] }) };
 createRoot(document.getElementById('root')).render(<api.ConfiguratorApp initialScene={scene} />);
 `;
 const store = `export * from '/src/data/sceneStore.js?cart-original';
@@ -104,17 +105,23 @@ try {
     await validation.evaluate((node) => node.querySelectorAll('button[aria-expanded="false"]').forEach((button) => button.click()));
     if (shotsDir) await validation.screenshot({ path: `${shotsDir}/step4-${label}.png` });
     const stepRows = await validation.locator('.validation-v2-row').evaluateAll((nodes) => nodes.map((node) => [node.querySelector('strong')?.textContent, node.querySelector('.validation-v2-row-copy > span')?.textContent || '', node.querySelector('.validation-v2-price')?.textContent || '']));
-    assert.deepEqual(cartRows, stepRows, `${label}: the cart shows exactly the step-4 rows`);
+    const normalized = (row) => [row[0].replace(/\s*×\s*1$/, '').replace(/\s*×\s*/g, ' × '), ...row.slice(1)];
+    const pricedStepRows = stepRows.filter((row) => badgeSum([row[2]]) !== 0);
+    assert.deepEqual(cartRows.map(normalized), pricedStepRows.map(normalized), `${label}: only the priced step-4 rows appear in the cart`);
+    if (label === 'confort') assert.ok(stepRows.some(([name, , badge]) => name === 'Chaise' && badge === 'Inclus'));
+
     return cartRows;
   };
 
   const confortRows = await checkScene('confort', pricing);
   const names = confortRows.map((row) => row[0]).join(' | ');
   assert.match(names, /Plancher technique 4 cm/, 'Cart lists the technical floor');
-  assert.match(names, /Rampe PMR 4 cm/, 'Cart lists the ramp');
+  assert.doesNotMatch(names, /Rampe PMR 4 cm/, 'The included ramp is only in step 4');
   assert.match(names, /Bâche/, 'Cart lists the banners');
   assert.match(names, /Option Moquette Épaisse/, 'Cart lists the thick carpet');
-  assert.match(names, /^Moquette \|/, 'Cart lists the included carpet row');
+  assert.doesNotMatch(names, /^Moquette \|/, 'The included carpet is only in step 4');
+  assert.match(names, /Chaise\s*× 2/, 'Only the two billed chairs are counted');
+  assert.match(names, /Table\s*× 1/, 'The quantity is also visible for a single item');
   assert.doesNotMatch(names, /Empreinte moquette/, 'No carpet footprint with a technical floor');
 
   // Signature: arch size supplement, footprint colour, insured furniture.

@@ -49,11 +49,11 @@ const batBrandImage = '/bat/stand-ing-logo.svg';
 const batSignPowerImage = '/bat/eclair-enseigne-haute.svg';
 
 // Legacy raster preview only; downloads and email attachments use the A3 PDF.
-export function renderTechnicalPlanCanvas({ width, depth, layout, items, catalog, technicalItems: providedTechnicalItems = null, pictoImages = new Map(), documentInfo = {} }) {
+export function renderTechnicalPlanCanvas({ width, depth, layout, items, catalog, technicalItems: providedTechnicalItems = null, pictoImages = new Map(), documentInfo = {}, amcoRows = [] }) {
   const technicalItems = providedTechnicalItems || technicalItemsForPlan(items, width, depth, catalog);
   const floor = technicalFloorContext(providedTechnicalItems || items, catalog, depth, width);
   const drawableTechnicalItems = technicalItems.filter((item) => !item?.sourceOptions);
-  const sections = technicalTableSections(technicalItems, catalog);
+  const sections = technicalTableSections(technicalItems, catalog, amcoRows);
   const visuals = technicalPlanVisuals(technicalItems, catalog, width, depth);
   const constraints = technicalItems.find((item) => item?.sourceOptions)?.sourceConstraints || [];
   const tableHeight = technicalTableHeight(sections);
@@ -92,7 +92,7 @@ export async function createTechnicalPlanSvgPages(options) {
   return [await createTechnicalPlanSvg(options)];
 }
 
-export async function createTechnicalPlanSvg({ width, depth, layout, items, catalog, documentInfo = {}, batEdits = {} }) {
+export async function createTechnicalPlanSvg({ width, depth, layout, items, catalog, documentInfo = {}, batEdits = {}, amcoRows = [] }) {
   const edits = normalizeTechnicalPlanEdits(batEdits);
   const technicalItems = technicalItemsForPlan(items, width, depth, catalog);
   const floor = technicalFloorContext(items, catalog, depth, width);
@@ -109,7 +109,6 @@ export async function createTechnicalPlanSvg({ width, depth, layout, items, cata
   ]);
   if (brand) pictoImages.set(batBrandImage, brand);
   if (signPower) pictoImages.set(batSignPowerImage, signPower);
-  const sections = technicalTableSections(technicalItems, catalog);
   const visuals = technicalPlanVisuals(technicalItems, catalog, width, depth);
   const constraints = technicalItems.find((item) => item?.sourceOptions)?.sourceConstraints || [];
   const visualLayout = layoutTechnicalVisuals(visuals);
@@ -122,8 +121,8 @@ export async function createTechnicalPlanSvg({ width, depth, layout, items, cata
   drawPrintProductionSidebar(ctx, documentInfo, visualLayout.slots, pictoImages);
   drawPlan(ctx, width, depth, layout, drawable, catalog, pictoImages, visualLayout.visuals, constraints, true, edits, floor, documentInfo);
   drawPrintVisualStrip(ctx, visualLayout.extra, pictoImages);
-  drawPrintProductionFooter(ctx, visualLayout.slots[4], sections, technicalItems, floor, pictoImages);
-  drawPrintProductionLegend(ctx, drawable, catalog, pictoImages);
+  drawPrintProductionFooter(ctx, visualLayout.slots[4], amcoRows, technicalItems, floor, pictoImages);
+  drawPrintProductionLegend(ctx, drawable.filter(item => !technicalItemInReserve(item, floor, width, depth, catalog.find(entry => entry.type === item.type))), catalog, pictoImages);
   drawPrintPageHeader(ctx, documentInfo);
   drawText(ctx, 'BAT - A3 paysage - Imprimer a 100 % / taille reelle', technicalA3.margin + 16, technicalA3.height - 48, 15, '#555555');
   drawText(ctx, 'Page 1 / 1', technicalA3.width - technicalA3.margin - 16, technicalA3.height - 48, 16, technicalColors.ink, 'bold', 'right');
@@ -479,19 +478,13 @@ function drawPrintVisualStrip(ctx, visuals, imageMap) {
   });
 }
 
-function drawPrintProductionFooter(ctx, banner, sections, items, floor, imageMap) {
+function drawPrintProductionFooter(ctx, banner, amcoRows, items, floor, imageMap) {
   const { x, y, height, bannerWidth, notesWidth, finishesWidth } = technicalFrontPage.footer;
   drawPrintArtworkCard(ctx, banner, imageMap, x, y, bannerWidth, height);
   const notesX = x + bannerWidth + 12;
   ctx.strokeStyle = technicalColors.ink; ctx.strokeRect(notesX, y, notesWidth, height);
-  drawText(ctx, '6 - AMCO / ÉQUIPEMENTS', notesX + 12, y + 26, 18, technicalColors.red, 'bold');
-  const equipment = sections.find((section) => section.id === 'amco')?.rows || [];
-  let textY = y + 54;
-  for (const row of equipment.slice(0, 4)) {
-    const lines = wrappedProductionText(ctx, row.label.replace(/^\d+\.\s*/, ''), notesWidth - 24, 14, 'bold', 2);
-    lines.forEach((text, index) => drawText(ctx, text, notesX + 12, textY + index * 16, 14, technicalColors.ink, 'bold'));
-    textY += 16 * lines.length + 4;
-  }
+  drawText(ctx, '6 - AMCO / MOBILIER FACTURÉ', notesX + 12, y + 26, 18, technicalColors.red, 'bold');
+  drawPrintAmcoRows(ctx, amcoRows, notesX + 12, y + 40, notesWidth - 24, height - 48);
   const colorsX = notesX + notesWidth + 12;
   ctx.strokeRect(colorsX, y, finishesWidth, height);
   const options = items.find((item) => item?.sourceOptions)?.sourceOptions || {};
@@ -510,6 +503,39 @@ function drawPrintProductionFooter(ctx, banner, sections, items, floor, imageMap
     wrappedProductionText(ctx, absent ? 'NON' : name || 'Non renseigné', finishesWidth - 66, 14, 'bold', 2)
       .forEach((text, lineIndex) => drawText(ctx, text, colorsX + 54, cy + 29 + lineIndex * 14, 14, technicalColors.ink, 'bold'));
   });
+}
+
+function drawPrintAmcoRows(ctx, rows, x, y, width, height) {
+  if (!rows.length) {
+    drawText(ctx, 'NON', x, y + 14, 14, technicalColors.ink, 'bold');
+    return;
+  }
+  const gap = 12;
+  const quantityWidth = 38;
+  const labels = rows.map(row => ({ ...row, count: `${row.quantity} ×` }));
+  const columns = Math.min(3, Math.ceil(rows.length / 6));
+  const rowsPerColumn = Math.ceil(rows.length / columns);
+  const columnWidth = (width - (columns - 1) * gap) / columns;
+  let size = 14;
+  let blocks;
+  const layout = () => labels.map((row) => ({
+    ...row, lines: wrapTechnicalPrintText(ctx, row.label, columnWidth - quantityWidth, size, 'bold'),
+  }));
+  const maxColumnHeight = (entries) => Math.max(...Array.from({ length: columns }, (_, column) =>
+    entries.slice(column * rowsPerColumn, (column + 1) * rowsPerColumn)
+      .reduce((sum, row) => sum + (row.lines.length * 1.18 + .24) * size, 0)));
+  for (blocks = layout(); maxColumnHeight(blocks) > height && size > 1; blocks = layout()) size -= 0.5;
+  let rowY = y;
+  const previousRole = ctx.textRole;
+  ctx.textRole = 'amco-furniture';
+  blocks.forEach(({ count, lines }, index) => {
+    const columnX = x + Math.floor(index / rowsPerColumn) * (columnWidth + gap);
+    if (index % rowsPerColumn === 0) rowY = y;
+    drawText(ctx, count, columnX, rowY + size, size, technicalColors.ink, 'bold');
+    lines.forEach((text, lineIndex) => drawText(ctx, text, columnX + quantityWidth, rowY + size * (1 + lineIndex * 1.18), size, technicalColors.ink, 'bold'));
+    rowY += (lines.length * 1.18 + .24) * size;
+  });
+  ctx.textRole = previousRole;
 }
 
 function drawPrintProductionLegend(ctx, items, catalog, imageMap) {
@@ -647,7 +673,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     if (item.groupId && !supportById.has(item.groupId)) supportById.set(item.groupId, item);
   });
   const annotateElectricity = (item, entry, frame, index) => {
-    if (!frame) return;
+    if (!frame || technicalItemInReserve(item, floor, width, depth, entry)) return;
     const edit = edits.items?.[item.id] || {};
     if (edit.hidden) return;
     if (isTechnicalShelfBlock(item, entry)) {
@@ -688,7 +714,7 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
     const picto = technicalSvgPictoDescriptor(item, entry, catalog);
     const pictoImage = picto ? pictoImages.get(picto.key) : null;
 
-    const hasElectric = Boolean(picto?.electrical.url);
+    const hasElectric = Boolean(picto?.electrical.url) && !technicalItemInReserve(item, floor, width, depth, entry);
     let frame;
     if (item.technicalHeadPlan) {
       frame = drawTechnicalHead(ctx, item.technicalHeadPlan, toX, toY, scale, pictoImage, label);
@@ -738,6 +764,9 @@ function drawPlan(ctx, width, depth, layout, items, catalog, pictoImages = new M
   const layers = { furniture: [], wall: [], supported: [], arch: [], electrical: [] };
   items.forEach((item, index) => {
     const entry = catalog.find(candidate => candidate.type === item.type);
+    const electricalOnly = item.autoCounterPower || isTechnicalElectricalCabinet(item, entry)
+      || /\b(?:multiprise|triplette|alimentation (?:sol|mural(?:e)?)|prise electrique)\b/.test(technicalAssetName(item, entry));
+    if (electricalOnly && technicalItemInReserve(item, floor, width, depth, entry) && !isTechnicalShelfBlock(item, entry)) return;
     if (isTechnicalElectricalCabinet(item, entry) && !technicalPictoImageForItem(item, entry, pictoImages, catalog)) return;
     const layer = isTechnicalElectricalItem(item, entry) ? 'electrical'
       : isWallItem(item) ? 'wall'
@@ -858,6 +887,35 @@ function technicalAssetName(item = {}, entry = {}) {
 
 function isTechnicalShelfBlock(item, entry) {
   return /\bbloc\s+3\s+etageres\b/.test(technicalAssetName(item, entry));
+}
+
+function technicalItemInReserve(item, floor, width, depth, entry) {
+  const parent = normalizeTechnicalText(`${item.groupLabel || ''} ${item.groupType || ''}`);
+  if (item.groupIsReserve || (item.groupId && parent.includes('reserve')) || item.options?.reserveContent
+    || item.surfaceHostId?.startsWith('reserve-shelf:')) return true;
+  if (isTechnicalCeilingItem(item, entry)) return false;
+
+  let x = Number(item.x || 0), z = Number(item.z || 0);
+  if (isWallItem(item)) {
+    const surface = objectWallSurfaceForTechnicalItem(item);
+    const offset = wallThicknessMeters / 2 + itemDimensions(item, entry).depth / 2;
+    if (surface) {
+      // The exterior face of a reserve wall is still part of the main stand.
+      const normal = Number(surface.normalAxis) + objectWallSideForTechnicalItem(item, surface) * offset;
+      if (surface.orientation === 'x') z = normal;
+      else [x, z] = [normal, x];
+    } else if (item.wall === 'left' || item.wall === 'right') {
+      [x, z] = [(item.wall === 'left' ? -1 : 1) * (width / 2 - offset), x];
+    } else if (!item.wall || item.wall === 'back') z = -depth / 2 + offset;
+    else return false;
+  }
+  return (floor.reserveFootprints || []).some((room) => {
+    const angle = Number(room.rotation || 0) * Math.PI / 180;
+    const dx = x - room.x, dz = z - room.z;
+    const localX = dx * Math.cos(angle) - dz * Math.sin(angle);
+    const localZ = dx * Math.sin(angle) + dz * Math.cos(angle);
+    return Math.abs(localX) < room.width / 2 - .001 && Math.abs(localZ) < room.depth / 2 - .001;
+  });
 }
 
 function isTechnicalRearRightReserveChild(item = {}) {
@@ -1151,10 +1209,10 @@ function drawItemTable(ctx, sections) {
   });
 }
 
-function technicalTableSections(items = [], catalog = []) {
+function technicalTableSections(items = [], catalog = [], amcoRows = []) {
   const productReferences = items.find((item) => item?.sourceOptions)?.sourceProductReferences || {};
   const sections = [
-    { id: 'amco', title: 'AMCO', rows: [] },
+    { id: 'amco', title: 'AMCO — MOBILIER FACTURÉ', rows: amcoRows.map((row) => technicalSimpleRow(`${row.quantity} × ${row.label}`)) },
     { id: 'electricity', title: 'ELEC', rows: [] },
     { id: 'coverings', title: 'MOQUETTE / EMPREINTE / COTON CLOISON', rows: technicalCoveringRows(items) },
   ];
@@ -1163,7 +1221,7 @@ function technicalTableSections(items = [], catalog = []) {
     const entry = catalog.find((candidate) => candidate.type === item.type) || {};
     const row = technicalObjectRow(item, entry, catalog, index, productReferences);
     const sectionId = technicalItemSection(item, entry);
-    sections.find((section) => section.id === sectionId)?.rows.push(row);
+    if (sectionId !== 'amco') sections.find((section) => section.id === sectionId)?.rows.push(row);
   });
 
   return sections.filter((section) => section.rows.length > 0);
@@ -2246,6 +2304,7 @@ function flattenTechnicalItems(items, catalog) {
           ...(parentDimensions.batDescription ? { batDescription: parentDimensions.batDescription } : {}),
         },
         groupId: item.id,
+        groupIsReserve: item.autoReserve || item.dimensions?.isReserve,
         groupLabel: parentLabel,
         groupType: item.type,
         groupPlacement: item.placementRule?.id || item.dimensions?.placementRule?.id || item.placementRule,
