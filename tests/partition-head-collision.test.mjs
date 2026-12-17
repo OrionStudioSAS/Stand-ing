@@ -480,6 +480,15 @@ test('high signs stay 50 cm back from all four stand edges, regardless of walls'
     assert.equal(region.maxX, region.maxZ);
   }
   const square = context.itemPlacementBounds({ ...sign, rotation: 0, dimensions: { size: [2, 1, 2], ceilingMounted: true } });
+  const catalogueSign = { type: 'asset-enseigne-haute-aluminium-2000x2000x1000mm-ht', label: 'Enseigne Haute 2m',
+    rotation: 0, dimensions: { size: [2.01, 5.8, 2.02], ceilingMounted: true } };
+  const catalogueBounds = context.itemPlacementBounds(catalogueSign);
+  assert.deepEqual({ ...context.ceilingPlacementRegions(5, 3, 'u', catalogueBounds, true, .5)[0] },
+    { minX: -1, maxX: 1, minZ: 0, maxZ: 0 });
+  assert.equal(context.ceilingPlacementRegions(5, 2.99, 'u', catalogueBounds, true, .5).length, 0);
+  assert.equal(context.ceilingPlacementRegions(5, 3, 'u', catalogueBounds, true, .51).length, 0);
+  const larger = { ...catalogueSign, dimensions: { ...catalogueSign.dimensions, size: [2.01, 5.8, 2.08] } };
+  assert.equal(context.ceilingPlacementRegions(5, 3, 'u', context.itemPlacementBounds(larger), true, .5).length, 0);
   const [exactFit] = context.ceilingPlacementRegions(3, 3, 'u', square, true);
   assert.deepEqual({ ...exactFit }, { minX: 0, maxX: 0, minZ: 0, maxZ: 0 });
   assert.equal(context.ceilingPlacementRegions(3, 3, 'u', context.itemPlacementBounds({ ...sign, rotation: 45, dimensions: { size: [2, 1, 2], ceilingMounted: true } }), true).length, 0);

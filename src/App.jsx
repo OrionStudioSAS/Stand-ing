@@ -8636,10 +8636,15 @@ function isPrestigeHighSignItem(item = {}) {
 }
 
 function withHangingSetback(entry, setbackMm) {
-  const variants = entry.dimensions?.variantAssets;
-  if (!isHighSignageVisualItem(entry) && !variants?.length) return entry;
+  if (!entry) return entry;
+  const { variantAssets, configOptions, variantOptionLinks } = entry.dimensions || {};
+  if (!isHighSignageVisualItem(entry) && !variantAssets?.length && !configOptions?.length && !variantOptionLinks?.length) return entry;
+  const configure = (variant) => withHangingSetback(variant, setbackMm);
   return { ...entry, dimensions: { ...entry.dimensions, hangingSetbackMm: setbackMm ?? 500,
-    ...(variants?.length ? { variantAssets: variants.map(variant => withHangingSetback(variant, setbackMm)) } : {}),
+    ...(variantAssets?.length ? { variantAssets: variantAssets.map(configure) } : {}),
+    ...(configOptions?.length ? { configOptions: configOptions.map(option => option.choices?.length
+      ? { ...option, choices: option.choices.map(choice => ({ ...choice, entry: configure(choice.entry) })) } : option) } : {}),
+    ...(variantOptionLinks?.length ? { variantOptionLinks: variantOptionLinks.map(link => ({ ...link, linkedEntry: configure(link.linkedEntry) })) } : {}),
   } };
 }
 
@@ -19095,9 +19100,12 @@ async function scenePurchaseOrderEmailAttachment(scene = {}, assets = [], precom
 function purchaseOrderHeaderInfo(scene = {}) {
   const offer = sceneOfferLabel(scene);
   const standName = purchaseOrderCompanyName(scene);
+  const salon = scene.event_name || scene.salon?.name || scene.salon || '';
+  const template = isSignaturePackLabel(offer) ? 'signature' : isSiaePackLabel(salon) || isSiaePackLabel(offer) ? 'siae' : '';
   return {
     offer,
     standName,
+    template,
     label: [offer ? `Stand ${offer}` : '', standName].filter(Boolean).join(' : '),
   };
 }
@@ -19119,11 +19127,30 @@ function purchaseOrderCompanyName(scene = {}) {
 }
 
 function drawPurchaseOrderHeaderLine(pdfDoc, header = {}, font, boldFont) {
-  const label = String(header.label || '').trim();
-  if (!label) return;
   const page = pdfDoc.getPages()[0];
   if (!page) return;
   const pageHeight = page.getHeight();
+  if (header.template === 'signature' || header.template === 'siae') {
+    // Replace the example stand name and date printed in the new source PDFs.
+    page.drawRectangle({ x: 33, y: pageHeight - 77, width: 430, height: 33, color: rgb(1, 1, 1) });
+    const textColor = rgb(.24, .24, .25);
+    const stand = toPdfWinAnsi(header.standName || '');
+    const prefix = header.template === 'signature' ? 'Stand SIGNATURE :' : 'Stand ÉQUIPÉ :';
+    page.drawText(prefix, { x: 34, y: pageHeight - 57, size: 10, font: boldFont, color: textColor });
+    const standX = 34 + boldFont.widthOfTextAtSize(prefix, 10) + 5;
+    if (stand) {
+      let size = 10;
+      const availableWidth = 458 - standX;
+      while (size > 7 && font.widthOfTextAtSize(stand, size) > availableWidth) size -= .5;
+      const line = wrapPdfText(stand, availableWidth, font, size)[0];
+      page.drawText(line === stand ? stand : `${line}…`, { x: standX, y: pageHeight - 57, size, font, color: textColor });
+    }
+    const date = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris' }).format(new Date());
+    page.drawText(`Date : ${date}`, { x: 34, y: pageHeight - 72, size: 10, font, color: textColor });
+    return;
+  }
+  const label = String(header.label || '').trim();
+  if (!label) return;
   const prefix = header.offer ? `Stand ${header.offer} : ` : '';
   const suffix = prefix && label.startsWith(prefix) ? label.slice(prefix.length) : label;
   const x = 34;
@@ -19184,13 +19211,33 @@ function purchaseOrderTemplateRows(lines = []) {
 
 async function fillPurchaseOrderTemplate(order = {}) {
   const rows = purchaseOrderTemplateRows(order.lines || []);
-  const response = await fetch('/templates/bon-commande-template.pdf');
+  const template = ['signature', 'siae'].includes(order.header?.template) ? order.header.template : 'template';
+  const response = await fetch(`/templates/bon-commande-${template}.pdf`);
   if (!response.ok) throw new Error('Template bon de commande introuvable.');
   const pdfDoc = await PDFDocument.load(await response.arrayBuffer());
   const form = pdfDoc.getForm();
+  if (template !== 'template') {
+    // The supplied PDFs have an AcroForm but no page annotations for its standalone widgets.
+    const page = pdfDoc.getPages()[0];
+    const attached = new Set((page.node.Annots()?.asArray() || []).map(String));
+    form.getFields().forEach((field) => {
+      const [widget] = field.acroField.getWidgets();
+      if (widget?.dict === field.acroField.dict && !attached.has(String(field.ref))) page.node.addAnnot(field.ref);
+    });
+  }
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const templateFields = purchaseOrderTemplateFieldMap(form);
+  if (template !== 'template') {
+    // The form fields were copied from the old layout, 13 pt above the new table cells.
+    const tableFields = [...templateFields.rows.flatMap(Object.values), templateFields.total, templateFields.tva, templateFields.totalTtc];
+    tableFields.filter(Boolean).forEach((name) => {
+      form.getTextField(name).acroField.getWidgets().forEach((widget) => {
+        const rect = widget.getRectangle();
+        widget.setRectangle({ ...rect, y: rect.y - 13 });
+      });
+    });
+  }
   drawPurchaseOrderHeaderLine(pdfDoc, order.header || {}, font, boldFont);
 
   for (let index = 0; index < 15; index += 1) {
@@ -23290,7 +23337,7 @@ function ceilingPlacementRegions(width, depth, layout, itemBounds, highSign = fa
   if (highSign) {
     // Measure the setback from the stand perimeter, independent of walls and floor extensions.
     const perimeter = { minX: -width / 2, maxX: width / 2, minZ: -depth / 2, maxZ: depth / 2 };
-    const region = itemAllowedRegion(insetRect(perimeter, setback), itemBounds);
+    const region = itemAllowedRegion(insetRect(perimeter, setback), itemBounds, 1e-8);
     return region ? [region] : [];
   }
   const base = standFloorBounds(width, depth, layout);
@@ -23300,14 +23347,18 @@ function ceilingPlacementRegions(width, depth, layout, itemBounds, highSign = fa
   return fallback ? [fallback] : [];
 }
 
-function itemAllowedRegion(rect, itemBounds) {
+function itemAllowedRegion(rect, itemBounds, tolerance = 0) {
   const region = {
     minX: rect.minX - itemBounds.minX,
     maxX: rect.maxX - itemBounds.maxX,
     minZ: rect.minZ - itemBounds.minZ,
     maxZ: rect.maxZ - itemBounds.maxZ,
   };
-  return region.minX <= region.maxX && region.minZ <= region.maxZ ? region : null;
+  if (region.minX > region.maxX + tolerance || region.minZ > region.maxZ + tolerance) return null;
+  // A quarter-turn can make an exact fit exceed its bounds by floating-point noise.
+  if (region.minX > region.maxX) region.minX = region.maxX = (region.minX + region.maxX) / 2;
+  if (region.minZ > region.maxZ) region.minZ = region.maxZ = (region.minZ + region.maxZ) / 2;
+  return region;
 }
 
 function clampToRegion(item, region) {
@@ -24696,8 +24747,15 @@ function itemGroupBounds(item) {
     if (isCeilingMountedItem(item) && isHighSignageVisualItem(item)) {
       const nominal = squareHangingSignSize(item);
       if (nominal) {
-        const extentX = Math.max(nominal / 2, Math.abs(b.minX), Math.abs(b.maxX));
-        const extentZ = Math.max(nominal / 2, Math.abs(b.minZ), Math.abs(b.maxZ));
+        // The standard frames measure 1-2 cm over nominal in the exported GLBs.
+        const nominalHalf = nominal / 2;
+        const maxExportOverhang = item.dimensions?.sizeSource === 'manual' ? 0 : .0125;
+        const nominalExtent = (min, max) => {
+          const extent = Math.max(Math.abs(min), Math.abs(max));
+          return extent <= nominalHalf + maxExportOverhang ? nominalHalf : extent;
+        };
+        const extentX = nominalExtent(b.minX, b.maxX);
+        const extentZ = nominalExtent(b.minZ, b.maxZ);
         return { ...b, minX: -extentX, maxX: extentX, minZ: -extentZ, maxZ: extentZ,
           width: extentX * 2, depth: extentZ * 2, centerX: 0, centerZ: 0 };
       }

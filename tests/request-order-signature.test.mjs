@@ -1,11 +1,12 @@
 import { wallCoverPackTariff, wallCoverQuote } from '../src/wallCoverPricing.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { packAllowanceLineType, scenePackBenefits, withPackAllowance } from '../supabase/functions/_shared/packBenefits.js';
 import { manualOrderRowsToPricingLines } from '../src/manualOrderLines.js';
+import { isSiaePackLabel } from '../src/siaeStandOptions.js';
 
 const appSource = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 
@@ -115,6 +116,41 @@ test('the generated BDC contains each manual line and the recalculated Signature
   assert.match(form.getTextField(fields.rows[2].description).getText(), /Table supplementaire/);
   assert.match(form.getTextField(fields.rows[3].description).getText(), /Forfait accessoires/);
   assert.equal(form.getTextField(fields.total).getText(), '170,00 €');
+});
+
+test('Signature and SIAE orders use their own fillable PDF templates', async () => {
+  const requested = [];
+  const api = vm.createContext({
+    PDFDocument, StandardFonts, rgb, Blob, Uint8Array, console, packAllowanceLineType, isSiaePackLabel,
+    isSignaturePackLabel: (value) => /signature/i.test(value),
+    sceneOfferLabel: (scene) => scene.offer,
+    purchaseOrderCompanyName: (scene) => scene.project_name,
+    roundCurrency: (value) => Math.round(value * 100) / 100,
+    uniqueTextValues: (values) => [...new Set(values)],
+    fetch: async (path) => {
+      requested.push(path);
+      const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
+      return { ok: true, arrayBuffer: async () => Uint8Array.from(bytes).buffer };
+    },
+  });
+  for (const name of ['purchaseOrderHeaderInfo', 'fillPurchaseOrderTemplate', 'purchaseOrderTemplateRows', 'purchaseOrderTemplateFieldMap',
+    'drawPurchaseOrderHeaderLine', 'wrapPdfText', 'setPdfFieldAny', 'moneyPdf', 'toPdfWinAnsi', 'truncatePdfText']) loadFunction(api, name);
+  for (const [offer, event_name, template] of [['Signature', 'SITL 2027', 'signature'], ['Équipé', 'SIAE 2027', 'siae'], ['Confort', 'SMCL 2026', 'template']]) {
+    const header = api.purchaseOrderHeaderInfo({ offer, event_name, project_name: 'Stand de vérification' });
+    const blob = await api.fillPurchaseOrderTemplate({ header, total: 240, lines: [{ label: 'Chaise', quantity: 3, unitPrice: 80, total: 240 }] });
+    const bytes = await blob.arrayBuffer();
+    assert.equal(requested.at(-1), `/templates/bon-commande-${template}.pdf`);
+    const pdf = await PDFDocument.load(bytes);
+    const form = pdf.getForm(), fields = api.purchaseOrderTemplateFieldMap(form);
+    assert.equal(fields.rows.length, 15);
+    assert.equal(form.getTextField(fields.rows[0].description).getText(), 'Chaise');
+    assert.equal(form.getTextField(fields.rows[0].quantity).getText(), '3');
+    assert.equal(form.getTextField(fields.totalTtc).getText(), '288,00 €');
+    assert.equal(form.getFields().filter(field => field.constructor.name === 'PDFSignature').length, 1);
+    const annotations = new Set(pdf.getPages()[0].node.Annots()?.asArray().map(String));
+    assert.ok(form.getFields().every(field => annotations.has(String(field.ref))), 'All form widgets are visible on the PDF page');
+    if (process.env.BDC_TEST_OUTPUT) writeFileSync(`${process.env.BDC_TEST_OUTPUT}-${template}.pdf`, new Uint8Array(bytes));
+  }
 });
 
 test('Signature counter editor is absent from step 2 but remains available in the shop', () => {
