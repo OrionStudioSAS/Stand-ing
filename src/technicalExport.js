@@ -111,7 +111,7 @@ export async function createTechnicalPlanSvg({ width, depth, layout, items, cata
   if (signPower) pictoImages.set(batSignPowerImage, signPower);
   const visuals = technicalPlanVisuals(technicalItems, catalog, width, depth);
   const constraints = technicalItems.find((item) => item?.sourceOptions)?.sourceConstraints || [];
-  const visualLayout = layoutTechnicalVisuals(visuals);
+  const visualLayout = layoutTechnicalVisuals(visuals, documentInfo);
   const ctx = createTechnicalSvgContext(technicalA3.width, technicalA3.height);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, technicalA3.width, technicalA3.height);
@@ -1479,9 +1479,9 @@ function technicalItemVisuals(item = {}, entry = {}) {
     const headSide = technicalHeadSide(item);
     visuals.push({ label: headSide ? `Visuel tête de cloison ${headSide === 'left' ? 'gauche' : 'droite'}` : `Image ${label}`, role: headSide ? 'head-visual' : technicalVisualRole(item, entry), headSide, status: technicalVisualStatus(item.options?.visualPending, item.options?.headMainImageUrl || item.options?.headMainImageName, item.options?.headMainImageName), imageUrl: validTechnicalImageUrl(item.options?.headMainImageUrl) });
   }
-  if (item.options?.posterImageUrl || item.options?.posterImageName || item.options?.posterVisualPending) {
+  if (item.autoSiaeViscom || item.options?.posterImageUrl || item.options?.posterImageName || item.options?.posterVisualPending) {
     visuals.push({
-      label: item.autoSiaeViscom ? 'Visuel Viscom sur réserve' : `Image ${label}`,
+      label: item.autoSiaeViscom ? 'VISCOM réserve' : `Image ${label}`,
       format: item.autoSiaeViscom ? '1000 × 1000 mm' : '',
       role: technicalVisualRole(item, entry), status: technicalVisualStatus(item.options?.posterVisualPending, item.options?.posterImageUrl || item.options?.posterImageName, item.options?.posterImageName), imageUrl: validTechnicalImageUrl(item.options?.posterImageUrl),
     });
@@ -1520,6 +1520,7 @@ function technicalVisualRole(item = {}, entry = {}, slot = {}) {
   if (technicalHeadSide(item) || text.includes('tete de cloison')) {
     return /logo|haute|texte|information/.test(normalizeTechnicalText(`${slot.id || ''} ${slot.label || ''}`)) ? 'head-text' : 'head-visual';
   }
+  if (item.autoSiaeViscom || /viscom.*reserve/.test(text)) return 'reserve-viscom';
   if (isCounterTechnicalItem(item, entry)) return 'counter';
   if (/enseigne.*(?:haute|suspend)|viscom.*suspend/.test(text)) return 'hanging-sign';
   return 'other';

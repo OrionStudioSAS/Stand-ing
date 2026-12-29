@@ -36,7 +36,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { defaultImageFraming, framedImageRect, imageFitModes, normalizeImageFraming } from './imageFraming.js';
 import { packEditorChanges, packEditorImpact } from './packEditor.js';
 import { closestSpotWallTarget, spotTargetPatch, spotWallTargetFromRay, spotWallTargets } from './spotPlacement.js';
-import { manualOrderCategories, manualOrderRowsToPricingLines, normalizeManualOrderCategory, replaceManualOrderPricingLines } from './manualOrderLines.js';
+import { furnitureCharges, manualOrderCategories, manualOrderRowsToPricingLines, normalizeManualOrderCategory, replaceManualOrderPricingLines } from './manualOrderLines.js';
 import { useSceneExhibitorReadOnly } from './useSceneExhibitorReadOnly.js';
 import { canReopenSceneAsDraft } from './sceneReopening.js';
 import AdminMondayView, { MondaySyncFeedback } from './AdminMondayView.jsx';
@@ -238,17 +238,6 @@ const ceilingObjectBottomY = 3;
 const ceilingObjectEdgeInset = 0.5;
 const wallTopSnapInset = 0.015;
 const turntableRotationSpeed = 0.7;
-const furnitureInsuranceRows = [
-  { min: 0, max: 75, price: 15.61 },
-  { min: 76, max: 220, price: 31.22 },
-  { min: 221, max: 500, price: 60.21 },
-  { min: 501, max: 1000, price: 84.74 },
-  { min: 1001, max: 2200, price: 169.49 },
-  { min: 2201, max: 3800, price: 313.33 },
-  { min: 3801, max: 5300, price: 441.56 },
-  { min: 5301, max: 7000, price: 564.22 },
-  { min: 7001, max: Infinity, price: 1200 },
-];
 const cameraOrbitMouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
 const cameraPanMouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
 const cameraOrbitTouches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_ROTATE };
@@ -6880,8 +6869,9 @@ function PackAllowanceSummary({ pricing }) {
 function ValidationAllowanceRecap({ pricing }) {
   const tr = useUiText();
   const insurance = Number(pricing.insuranceLine?.total || 0);
+  const fee = pricing?.lines?.find((line) => line.type === 'mandatory-management-fee')?.total || 0;
   const insuranceBase = pricing.insuranceLine?.insuranceBase ?? pricing.furnitureInsuranceBase ?? 0;
-  const subtotal = roundCurrency(Number(pricing.grossTotal || 0) - insurance);
+  const subtotal = roundCurrency(Number(pricing.grossTotal || 0) - insurance - fee);
   const allowance = Number(pricing.allowanceApplied || 0);
   const allowanceAmount = Number(pricing.allowanceAmount || 0);
   return (
@@ -6889,6 +6879,7 @@ function ValidationAllowanceRecap({ pricing }) {
       rows={[
         { id: 'subtotal', label: 'Options et mobilier', amount: subtotal },
         { id: 'insurance', label: 'Assurance mobilier', amount: insurance, hint: insurance > 0 ? <>{tr("Calculée sur")} {validationMoney(insuranceBase, true)} {tr("€ HT de mobilier")}</> : null },
+        ...(fee ? [{ id: 'fee', label: 'Frais de gestion', amount: fee }] : []),
         {
           id: 'allowance',
           label: 'Forfait mobilier',
@@ -7033,8 +7024,9 @@ function HeaderCartMenu({ items, total, pricing, recapProps = null, readOnly, st
   const allowanceUsed = Math.min(allowanceAmount, Number(pricing?.allowanceApplied || 0));
   const allowanceBalance = Number(pricing?.allowanceRemaining || 0) - Number(pricing?.accessoriesSupplement ?? pricing?.total ?? 0);
   const insurance = Number(pricing?.insuranceLine?.total || 0);
+  const fee = pricing?.lines?.find((line) => line.type === 'mandatory-management-fee')?.total || 0;
   const insuranceBase = pricing?.insuranceLine?.insuranceBase ?? pricing?.furnitureInsuranceBase ?? 0;
-  const optionsTotal = allowance ? roundCurrency(Number(pricing?.grossTotal || 0) - insurance) : roundCurrency(Number(total || 0) - insurance);
+  const optionsTotal = allowance ? roundCurrency(Number(pricing?.grossTotal || 0) - insurance - fee) : roundCurrency(Number(total || 0) - insurance - fee);
   const ttc = roundCurrency(Number(total || 0) * 1.2);
   const continueLabel = nextStep === 3 ? 'Continuer vers la boutique' : 'Valider le panier';
   const runAndClose = (action) => () => { setCartOpen(false); action?.(); };
@@ -7103,6 +7095,7 @@ function HeaderCartMenu({ items, total, pricing, recapProps = null, readOnly, st
               <dl className="totals">
                 <div><dt>{tr('Options et mobilier')}</dt><dd>{navEuro(optionsTotal)} {tr('HT')}</dd></div>
                 {insurance > 0 && <div><dt>{tr('Assurance mobilier')}<small>{tr(`Calculée sur ${navEuro(insuranceBase)} HT de mobilier`)}</small></dt><dd>{navEuro(insurance)} {tr('HT')}</dd></div>}
+                {fee > 0 && <div><dt>{tr('Frais de gestion')}</dt><dd>{navEuro(fee)} {tr('HT')}</dd></div>}
                 {allowance && <div><dt>{tr('Forfait accessoires déduit')}</dt><dd>− {navEuro(pricing?.allowanceApplied || 0)} {tr('HT')}</dd></div>}
                 <div className="grand"><dt>{tr('Total HT')}</dt><dd>{navEuro(total)} {tr('HT')}</dd></div>
                 <div className="ttc"><dt>{tr('TVA 20 % · Total TTC')}</dt><dd>{navEuro(ttc)}</dd></div>
@@ -8862,6 +8855,7 @@ function itemConfigTitle(entry = {}) {
 }
 
 function itemCartLabel(item) {
+  if (revisedFurniture[item?.type]) return revisedFurniture[item.type].label;
   if (isWoodReceptionDeskItem(item)) return 'Comptoir accueil';
   if (item?.options?.variantGroupLabel) return item.options.variantGroupLabel;
   return item?.label || item?.type || 'Objet';
@@ -8901,8 +8895,18 @@ function cartItemPrice(item, entry, salonLabel, pricing = null, allItems = [], c
   return basePrice + colorSupplement + textureSlotColorSupplement(item) + logoSupplement;
 }
 
+// These two variants were sold under the group name and cached the former pack tariff.
+const revisedFurniture = {
+  'asset-tabouret-about-a-stool-blanc-mufl18o0': { previous: 96, label: 'Tabouret Bois/Blanc' },
+  'asset-mange-debout-icare-blanc-mufknchd': { previous: 119, label: 'Mange-debout pied acier et plateau blanc' },
+};
+
 function cartItemBasePrice(item, entry, salonLabel, catalogEntries = []) {
   const storedPrice = Number(item.options?.billableUnitPrice);
+  const revision = revisedFurniture[item.type];
+  if (revision && Number(item.options?.billableUnitPrice ?? item.options?.unitPrice) === revision.previous) {
+    return assetUnitPrice(entry, salonLabel) || revision.previous;
+  }
   if (Number.isFinite(storedPrice) && storedPrice > 0) return storedPrice;
   // Any shop object saved at 0 € (e.g. added before its pack price was set) is billed at the
   // current shop price; automatic structure items keep their own pricing.
@@ -8986,7 +8990,8 @@ function textureSlotColorSupplement(item = {}) {
 }
 
 function itemReferenceWithOptions(item = {}, entry = {}, salonLabel = '') {
-  const baseReference = item.options?.baseObjectReference
+  const baseReference = (revisedFurniture[item.type] && assetReference(entry, salonLabel))
+    || item.options?.baseObjectReference
     || item.options?.variantReference
     || item.options?.resolvedObjectReference
     || assetReference(entry, salonLabel);
@@ -9066,25 +9071,6 @@ function isFurnitureInsuranceEligible(entry = {}, item = {}, allFurniture = fals
   if (text.includes('bar')) return true;
   if (text.includes('comptoir') || (text.includes('banque') && text.includes('accueil'))) return true;
   return text.includes('meuble') && (text.includes('bas') || text.includes('rangement'));
-}
-
-function furnitureInsuranceLine(amount = 0) {
-  const safeAmount = Math.max(0, Number(amount || 0));
-  if (safeAmount <= 0) return null;
-  const row = furnitureInsuranceRows.find((entry) => safeAmount <= entry.max) || furnitureInsuranceRows[furnitureInsuranceRows.length - 1];
-  const rangeLabel = row.max === Infinity
-    ? '+ 7001 €'
-    : `${row.min.toLocaleString('fr-FR')} → ${row.max.toLocaleString('fr-FR')} €`;
-  return {
-    type: 'mandatory-furniture-insurance',
-    label: `Assurance mobilier obligatoire — tranche ${rangeLabel}`,
-    quantity: 1,
-    unitPrice: row.price,
-    total: roundCurrency(row.price),
-    reference: 'ASSURANCE-MOBILIER',
-    mandatory: true,
-    insuranceBase: safeAmount,
-  };
 }
 
 function marketplaceStartingPrice(entry, catalog = [], salonLabel = '') {
@@ -10030,6 +10016,7 @@ function ValidationAmounts({ pricing }) {
   const allowanceMode = pricing.packBenefits?.mode === 'allowance';
   const total = Number(pricing.total || 0);
   const insurance = Number(pricing.insuranceLine?.total || 0);
+  const fee = pricing?.lines?.find((line) => line.type === 'mandatory-management-fee')?.total || 0;
   const insuranceBase = pricing.insuranceLine?.insuranceBase || pricing.furnitureInsuranceBase || 0;
   return (
     <section className="validation-v2-amounts">
@@ -10040,8 +10027,9 @@ function ValidationAmounts({ pricing }) {
       {allowanceMode ? <ValidationAllowanceRecap pricing={pricing} /> : (
         <ValidationAmountList
           rows={insurance > 0 ? [
-            { id: 'subtotal', label: 'Options et mobilier', amount: roundCurrency(total - insurance) },
+            { id: 'subtotal', label: 'Options et mobilier', amount: roundCurrency(total - insurance - fee) },
             { id: 'insurance', label: 'Assurance mobilier obligatoire', amount: insurance, hint: <>{tr("Calculée sur")} {validationMoney(insuranceBase, true)} {tr("€ HT de mobilier")}</> },
+            ...(fee ? [{ id: 'fee', label: 'Frais de gestion', amount: fee }] : []),
           ] : []}
           totalLabel="Total options et mobilier"
           total={total}
@@ -18787,7 +18775,29 @@ function scenePurchaseOrder(scene = {}, assets = []) {
     ? enrichPurchaseOrderLinesWithFallback(savedLines, fallbackPricing.lines)
     : fallbackPricing.lines;
   if (covers) sourceLines = [...sourceLines.filter((line) => !['wall-cover', 'wall-cover-allowance'].includes(line.type)), ...fallbackPricing.lines.filter((line) => ['wall-cover', 'wall-cover-allowance'].includes(line.type))];
-  const lines = normalizePurchaseOrderLines(withPackAllowance(replaceManualOrderPricingLines(sourceLines, scene.source_payload?.manualPurchaseOrderLines), scenePackBenefits(scene)), catalogEntries);
+  const savedInsurance = sourceLines.find((line) => line.type === 'mandatory-furniture-insurance');
+  const rows = replaceManualOrderPricingLines(sourceLines, scene.source_payload?.manualPurchaseOrderLines)
+    .filter((line) => !['mandatory-furniture-insurance', 'mandatory-management-fee'].includes(line.type))
+    .map((line) => {
+      const revision = revisedFurniture[line.type];
+      if (!revision) return line;
+      const entry = findCatalogEntry(catalogEntries, line.type);
+      const price = entry && assetUnitPrice(entry, sceneOfferLabel(scene));
+      const updatePrice = price && Number(line.unitPrice) === revision.previous;
+      return { ...line, label: revision.label, reference: revision.label,
+        ...(updatePrice ? { unitPrice: price, total: roundCurrency(price * line.quantity) } : {}) };
+    });
+  // Bill the quantities on the order, even when the preset has since changed.
+  const insureAll = isSignatureScene(scene) || isSiaePackLabel(sceneOfferLabel(scene));
+  const insuredBase = rows.reduce((sum, line) => {
+    const entry = findCatalogEntry(catalogEntries, line.type);
+    const furniture = line.type?.startsWith('admin-manual-') ? line.category === 'furniture'
+      : /^counter-(size|color)-/.test(line.type)
+        || (!line.optionForItemId && isFurnitureInsuranceEligible(entry || {}, line, insureAll));
+    return sum + (furniture ? Math.max(0, Number(line.total ?? line.unitPrice * line.quantity) || 0) : 0);
+  }, 0);
+  const charges = furnitureCharges(insuredBase || savedInsurance?.insuranceBase, savedInsurance);
+  const lines = normalizePurchaseOrderLines(withPackAllowance([...rows, ...charges], scenePackBenefits(scene)), catalogEntries);
   const total = lines.reduce((sum, line) => sum + line.total, 0);
   return { lines, total: roundCurrency(total), header: purchaseOrderHeaderInfo(scene) };
 }
@@ -18910,7 +18920,7 @@ function technicalBillableFurniture(scene, items, catalog) {
     const item = furniture.get(line.type);
     const quantity = Number(line.quantity || 0);
     if (!item || line.mandatory || line.optionForItemId || !(quantity > 0) || !(Number(line.total) > 0)) continue;
-    const label = purchaseOrderDisplayLabel(line.label || item.label, line.optionLines);
+    const label = purchaseOrderDisplayLabel(revisedFurniture[line.type]?.label || line.label || item.label, line.optionLines);
     rows.set(label, (rows.get(label) || 0) + quantity);
   }
   return [...rows].map(([label, quantity]) => ({ label, quantity }));
@@ -19199,14 +19209,15 @@ function wrapPdfText(text = '', maxWidth = 300, font, fontSize = 12) {
 }
 
 function purchaseOrderTemplateRows(lines = []) {
-  const allowanceLine = lines.find((line) => line.type === packAllowanceLineType);
   if (lines.length <= 15) return lines;
-  const regularLines = lines.filter((line) => line.type !== packAllowanceLineType);
-  const visibleCount = allowanceLine ? 13 : 14;
+  const separate = (line) => [packAllowanceLineType, 'mandatory-furniture-insurance', 'mandatory-management-fee'].includes(line.type);
+  const regularLines = lines.filter((line) => !separate(line));
+  const charges = lines.filter(separate);
+  const visibleCount = 14 - charges.length;
   const remainingTotal = roundCurrency(regularLines.slice(visibleCount).reduce((sum, line) => sum + Number(line.total || 0), 0));
   return [...regularLines.slice(0, visibleCount), {
     label: 'Autres accessoires et options', quantity: 1, unitPrice: remainingTotal, total: remainingTotal,
-  }, ...(allowanceLine ? [allowanceLine] : [])];
+  }, ...charges];
 }
 
 async function fillPurchaseOrderTemplate(order = {}) {
@@ -21023,7 +21034,7 @@ function includedItemQuotaFromItems(items = []) {
 function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuota = null, colorSelections = [], technicalFloor = null, wallCovers = {}, wallCoverSurfaces = [], ledRailsEnabled = true, expectedLedSpotCount = 0, includedLedSpotCount = null }) {
   // The surface-based Viscom is managed in step 2, not a free unit from the shop.
   const safeItems = (items || []).filter((item) => item && !item.autoSiaeViscom);
-  const insureAllFurniture = isSignatureScene(scene);
+  const insureAllFurniture = isSignatureScene(scene) || isSiaePackLabel(salonLabel || scene?.offer);
   const basePrice = 0;
   const packLabel = salonLabel || scene?.offer;
   const shopViscom = (item) => isSiaeViscomShopType(item.type, packLabel);
@@ -21235,14 +21246,16 @@ function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuot
   }
 
   manualPurchaseOrderLines(scene).forEach((line) => {
+    if (line.category === 'furniture') furnitureInsuranceBase += line.total;
     itemsTotal += line.total;
     lines.push(line);
   });
   furnitureInsuranceBase = roundCurrency(furnitureInsuranceBase);
-  const insuranceLine = furnitureInsuranceLine(furnitureInsuranceBase);
-  if (insuranceLine) {
-    itemsTotal += insuranceLine.total;
-    lines.push(insuranceLine);
+  const charges = furnitureCharges(furnitureInsuranceBase);
+  const insuranceLine = charges[0] || null;
+  for (const charge of charges) {
+    itemsTotal += charge.total;
+    lines.push(charge);
   }
   const allowance = packAllowanceBreakdown(itemsTotal, scenePackBenefits(scene));
   const grossAccessoriesTotal = itemsTotal;
@@ -21272,6 +21285,7 @@ function calculateScenePricing({ catalog, items, salonLabel, scene, includedQuot
 
 function pricingLineLabelForItems(items = [], entry = {}, fallbackType = '') {
   if (isWoodReceptionDeskItem(entry) || items.some(isWoodReceptionDeskItem)) return 'Comptoir accueil';
+  if (revisedFurniture[fallbackType]) return entry?.label || revisedFurniture[fallbackType].label;
   const groupLabel = items.find((item) => item?.options?.variantGroupLabel)?.options?.variantGroupLabel;
   return groupLabel || entry?.label || fallbackType || 'Lot AMCO';
 }

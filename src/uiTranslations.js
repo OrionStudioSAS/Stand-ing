@@ -23,6 +23,7 @@ export const englishUi = {
   'La moquette est recyclée.': 'The carpet is recycled.',
   'Récapitulatif des montants': 'Price breakdown',
   'Total hors assurance': 'Subtotal before insurance',
+  'Frais de gestion': 'Handling fee',
   'Assurance mobilier': 'Furniture insurance',
   'Forfait mobilier': 'Furniture allowance',
   'Montant total': 'Total amount',

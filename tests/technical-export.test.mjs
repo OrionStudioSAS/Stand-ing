@@ -40,7 +40,7 @@ function runtime() {
     measureText(value) { return { width: String(value).length * 8 }; },
   }, { get(target, key) { return key in target ? target[key] : () => {}; } });
   const canvas = { getContext: () => ctx, toDataURL: () => 'data:image/png;base64,aGVhZA==' };
-  const api = vm.createContext({ technicalA3, technicalFrontPage, layoutTechnicalVisuals, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, includedCounterPowerItems, electricalPictoPoint, groupStructuralAsset, isSignatureLedArch, normalizeBatElectricalPicto, normalizeBatElectricalPictos, document: { createElement: () => canvas }, console, normalizeImageFraming, scenePackBenefits, normalizeHexColor, recoloredImageCacheKey, recolorImageUrl, sampleImageColor, technicalRiggingPowerEnd, technicalSignRigging, signatureHeadTopArtworkSlotId });
+  const api = vm.createContext({ revisedFurniture: {}, technicalA3, technicalFrontPage, layoutTechnicalVisuals, electricalWallClearance, electricalClearanceRect, applyElectricalClearance, includedCounterPowerItems, electricalPictoPoint, groupStructuralAsset, isSignatureLedArch, normalizeBatElectricalPicto, normalizeBatElectricalPictos, document: { createElement: () => canvas }, console, normalizeImageFraming, scenePackBenefits, normalizeHexColor, recoloredImageCacheKey, recolorImageUrl, sampleImageColor, technicalRiggingPowerEnd, technicalSignRigging, signatureHeadTopArtworkSlotId });
   Object.assign(api, { sceneFloorDepth, wallThicknessMeters: standWallThickness, woodFinishLabel,
     layoutTechnicalDimensions, nearestRiggingAnchors, technicalEdgeDimensions });
   vm.runInContext(source, api);
@@ -987,4 +987,14 @@ test('reserve shelf BAT pictos keep their left-hand correction but not on right-
   assert.equal(api.technicalSvgPictoDescriptor(shelf, entry).rotationOffset, 180);
   assert.equal(api.technicalSvgPictoDescriptor({ ...shelf, groupLabel: 'Réserve arrière droite' }, entry).rotationOffset, 0);
   assert.equal(api.technicalSvgPictoDescriptor({ ...shelf, groupLabel: 'Réserve', groupPlacement: 'back-right' }, entry).rotationOffset, 0);
+});
+
+test('SIAE reserve artwork goes in slot 4, not the extra artwork gallery', () => {
+  const { api } = runtime();
+  const item = { type: 'viscom', id: 'viscom', autoSiaeViscom: true, options: { posterImageUrl: imageUrl } };
+  const layout = layoutTechnicalVisuals(api.technicalPlanVisuals([item]));
+  assert.equal(layout.slots[3].title, 'VISCOM réserve');
+  assert.equal(layout.slots[3].primary.imageUrl, imageUrl);
+  assert.equal(layout.extra.length, 0);
+  assert.equal(layoutTechnicalVisuals([], { salon: 'SIAE 2027' }).slots[3].title, 'VISCOM réserve');
 });

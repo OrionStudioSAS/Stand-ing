@@ -1,3 +1,5 @@
+import { isSiaePackLabel, isSiaeViscomShopType } from '../src/siaeStandOptions.js';
+import { furnitureInsuranceLine, furnitureCharges } from '../src/manualOrderLines.js';
 import { includedCounterPowerItems } from '../src/includedCounterPower.js';
 import { wallCoverPackTariff, wallCoverQuote } from '../src/wallCoverPricing.js';
 import { signatureArchSizeSupplementLines } from '../src/signatureArchVariants.js';
@@ -13,7 +15,9 @@ const source = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const money = (value) => Math.round(Number(value) * 100) / 100;
 
 function pricingApi() {
-  const api = vm.createContext({ includedCounterPowerItems, wallCoverPackTariff, wallCoverQuote, signatureArchSizeSupplementLines, signatureFootprintSupplementLine,
+  const api = vm.createContext({
+    furnitureCharges, furnitureInsuranceLine, isSiaePackLabel, isSiaeViscomShopType,
+    ledExtraSpotsLine: () => null, normalizeIncludedItemQuota: () => ({}), includedCounterPowerItems, wallCoverPackTariff, wallCoverQuote, signatureArchSizeSupplementLines, signatureFootprintSupplementLine,
     scenePackBenefits, packAllowanceBreakdown, packAllowanceLineType, withPackAllowance,
     manualOrderRowsToPricingLines, replaceManualOrderPricingLines, roundCurrency: money,
     isSignatureScene: (scene) => scene.offer === 'Signature',
@@ -30,9 +34,8 @@ function pricingApi() {
     sceneOfferLabel: (scene) => scene.offer, enrichPurchaseOrderLinesWithFallback: (lines) => lines,
     purchaseOrderHeaderInfo: () => ({}), purchaseOrderBaseLabel: (label) => label, purchaseOrderDisplayLabel: (label) => label,
   });
-  const start = source.indexOf('const furnitureInsuranceRows =');
-  vm.runInContext(source.slice(start, source.indexOf('\n];', start) + 3), api);
-  for (const name of ['normalizeTextValue', 'configuredMarketCategory', 'isFurnitureInsuranceEligible', 'furnitureInsuranceLine', 'countSceneItems',
+  vm.runInContext(source.slice(source.indexOf('const revisedFurniture ='), source.indexOf('function cartItemBasePrice(')), api);
+  for (const name of ['normalizeTextValue', 'configuredMarketCategory', 'isFurnitureInsuranceEligible', 'itemsInInclusionOrder', 'countSceneItems',
     'manualPurchaseOrderLines', 'calculateScenePricing', 'scenePurchaseOrder', 'normalizePurchaseOrderLines']) {
     const offset = source.indexOf(`function ${name}(`);
     assert.ok(offset >= 0, name);
@@ -77,15 +80,15 @@ test('Signature insures the reception desk, high table and every stool, but not 
 
 test('Signature covers furniture insurance before charging only the combined excess', () => {
   const api = pricingApi();
-  for (const [price, total, remaining] of [[700, 0, 15.26], [715.26, 0, 0], [750, 34.74, 0]]) {
+  for (const [price, total, remaining] of [[700, 0, 3.26], [703.26, 0, 0], [750, 46.74, 0]]) {
     const catalog = [{ type: 'counter', label: 'Comptoir accueil AMCO', price }];
     const scene = { offer: 'Signature', dimensions: { width: 5, depth: 4 }, items: [{ id: 'desk', type: 'counter' }] };
     const pricing = api.calculateScenePricing({ catalog, items: scene.items, scene });
     assert.equal(pricing.allowanceAmount, 800);
     assert.equal(pricing.furnitureInsuranceBase, price);
     assert.equal(pricing.insuranceLine.total, 84.74);
-    assert.equal(pricing.grossTotal, money(price + 84.74));
-    assert.equal(pricing.allowanceApplied, Math.min(800, money(price + 84.74)));
+    assert.equal(pricing.grossTotal, money(price + 84.74 + 12));
+    assert.equal(pricing.allowanceApplied, Math.min(800, money(price + 84.74 + 12)));
     assert.equal(pricing.allowanceRemaining, remaining);
     assert.equal(pricing.accessoriesSupplement, total);
     assert.equal(pricing.total, total);
@@ -105,7 +108,7 @@ test('non-allowance packs and the furniture insurance eligibility and tariff rem
   const catalog = [{ type: 'counter', label: 'Comptoir accueil AMCO', price: 700 }, { type: 'tv', label: 'TV', price: 700 }];
   const insured = api.calculateScenePricing({ catalog, scene, items: [{ type: 'counter' }] });
   assert.equal(insured.insuranceLine.total, 84.74);
-  assert.equal(insured.total, 784.74);
+  assert.equal(insured.total, 796.74);
   assert.equal(insured.allowanceApplied, 0);
   const other = api.calculateScenePricing({ catalog, scene: { ...scene, offer: 'Signature' }, items: [{ type: 'tv' }] });
   assert.equal(other.insuranceLine, null);
@@ -122,26 +125,26 @@ test('old saved BDC discounts are recalculated including insurance without dupli
   ] } } };
   const order = api.scenePurchaseOrder(scene);
   assert.equal(order.total, 0);
-  assert.equal(order.lines.length, 3);
-  assert.equal(order.lines.find((line) => line.type === packAllowanceLineType).total, -784.74);
+  assert.equal(order.lines.length, 4);
+  assert.equal(order.lines.find((line) => line.type === packAllowanceLineType).total, -796.74);
 });
 
 test('editing admin manual lines includes existing insurance in saved allowance usage and totals', () => {
   const benefits = scenePackBenefits({ offer: 'Signature', dimensions: { width: 5, depth: 4 } });
   const pricing = { lines: [
-    { type: 'counter', total: 700 }, { type: 'mandatory-furniture-insurance', total: 84.74 },
+    { type: 'counter', total: 700 }, { type: 'mandatory-furniture-insurance', total: 84.74, insuranceBase: 700 },
     { type: packAllowanceLineType, total: -700 },
   ] };
   const rows = [{ id: 'service', label: 'Service', quantity: 1, unitPrice: 50 }];
   const updated = mergeManualOrderPricing(pricing, rows, benefits);
-  assert.equal(updated.grossTotal, 834.74);
+  assert.equal(updated.grossTotal, 846.74);
   assert.equal(updated.allowanceApplied, 800);
-  assert.equal(updated.total, 34.74);
+  assert.equal(updated.total, 46.74);
   assert.deepEqual(mergeManualOrderPricing(updated, rows, benefits), updated);
   const removed = mergeManualOrderPricing(updated, [], benefits);
   assert.equal(removed.total, 0);
-  assert.equal(removed.allowanceApplied, 784.74);
-  assert.equal(removed.allowanceRemaining, 15.26);
+  assert.equal(removed.allowanceApplied, 796.74);
+  assert.equal(removed.allowanceRemaining, 3.26);
   assert.equal(removed.lines.filter((line) => line.type === 'mandatory-furniture-insurance').length, 1);
 });
 
@@ -158,4 +161,20 @@ test('optional countertop power uses the catalog price once and disappears when 
   assert.equal(Math.round((selected.itemsTotal - unselected.itemsTotal) * 100) / 100, 57);
   assert.equal(unselected.lines.some((line) => line.type === 'counter-power-desk-1'), false);
   assert.equal(price({ ...desk, included: true }).lines.some((line) => line.type.startsWith('counter-power-')), false);
+});
+
+test('SIAE: white furniture saved at the previous tariffs is corrected before insurance', () => {
+  const api = pricingApi();
+  const catalog = [
+    { type: 'asset-tabouret-about-a-stool-blanc-mufl18o0', label: 'Tabouret Bois/Blanc', price: 75 },
+    { type: 'asset-mange-debout-icare-blanc-mufknchd', label: 'Mange-debout pied acier et plateau blanc', price: 83 },
+  ];
+  const lines = catalog.map(({ type }, i) => ({ type, label: 'Ancien nom', quantity: 1, unitPrice: [96,119][i], total: [96,119][i] }));
+  const scene = { offer: 'Équipé', items: catalog, source_payload: { pricing: { lines } } };
+  const order = api.scenePurchaseOrder(scene, catalog);
+  assert.equal(order.total, 201.22);
+  assert.equal(order.lines[0].reference, catalog[0].label);
+  assert.equal(order.lines[1].label, catalog[1].label);
+  assert.equal(order.lines[2].total, 31.22);
+  assert.equal(order.lines[3].total, 12);
 });

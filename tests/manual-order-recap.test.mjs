@@ -1,3 +1,5 @@
+import { isSiaePackLabel, isSiaeViscomShopType } from '../src/siaeStandOptions.js';
+import { furnitureCharges } from '../src/manualOrderLines.js';
 import { includedCounterPowerItems } from '../src/includedCounterPower.js';
 import { wallCoverPackTariff, wallCoverQuote } from '../src/wallCoverPricing.js';
 import { signatureArchSizeSupplementLines } from '../src/signatureArchVariants.js';
@@ -22,14 +24,16 @@ function load(api, source, name) {
 }
 
 function pricingApi() {
-  const api = vm.createContext({ includedCounterPowerItems, wallCoverPackTariff, wallCoverQuote, signatureArchSizeSupplementLines, signatureFootprintSupplementLine,
+  const api = vm.createContext({
+    furnitureCharges, isSiaePackLabel, isSiaeViscomShopType, revisedFurniture: {},
+    ledExtraSpotsLine: () => null, normalizeIncludedItemQuota: () => ({}), includedCounterPowerItems, wallCoverPackTariff, wallCoverQuote, signatureArchSizeSupplementLines, signatureFootprintSupplementLine,
     manualOrderRowsToPricingLines, normalizeManualOrderCategory, replaceManualOrderPricingLines,
     roundCurrency: money, scenePackBenefits, packAllowanceBreakdown, packAllowanceLineType, withPackAllowance,
     isSignatureScene: (scene) => scene.offer === 'Signature',
     sceneBaseItems: () => [], sceneHasBaseItems: () => false,
     isIncludedSceneItem: () => false, countSceneItems: () => new Map(), baseItemsToCountMap: () => new Map(),
     mergeBaseUsageRows: () => [], automaticBaseUsageRows: () => [], globalSharedOptionLines: () => [],
-    furnitureInsuranceLine: () => null, wallCoverIncludedLinearMeters: () => 0,
+    isFurnitureInsuranceEligible: () => false, wallCoverIncludedLinearMeters: () => 0,
     findCatalogEntry: () => null, assetReference: () => '', uniqueTextValues: (values) => values,
     purchaseOrderBaseLabel: (label) => label, purchaseOrderDisplayLabel: (label) => label,
     sceneAdminCatalog: () => [], sceneAllAdminItems: () => [], sceneOfferLabel: (scene) => scene.offer,
@@ -68,7 +72,7 @@ test('scene step 4 pricing includes admin rows exactly once and applies the Sign
     scene.source_payload.pricing = JSON.parse(JSON.stringify(first));
     const reopened = api.calculateScenePricing({ catalog: [], items: [], scene });
     const order = api.scenePurchaseOrder(scene);
-    assert.equal(first.total, offer === 'Signature' ? 30 : 150);
+    assert.equal(first.total, offer === 'Signature' ? 73.22 : 193.22);
     assert.equal(reopened.total, first.total);
     assert.equal(order.total, first.total);
     assert.equal(order.lines.filter((line) => line.type.startsWith('admin-manual-')).length, 1);
@@ -78,8 +82,8 @@ test('scene step 4 pricing includes admin rows exactly once and applies the Sign
 test('editing or removing manual rows replaces saved prices instead of duplicating stale rows', () => {
   const original = [{ type: 'desk', quantity: 1, unitPrice: 900, total: 900 }, ...manualOrderRowsToPricingLines([row])];
   const updated = mergeManualOrderPricing({ lines: original }, [{ ...row, unitPrice: 100 }], { mode: 'allowance', allowanceAmount: 1000 });
-  assert.equal(updated.total, 100);
-  assert.equal(updated.grossTotal, 1100);
+  assert.equal(updated.total, 143.22);
+  assert.equal(updated.grossTotal, 1143.22);
   assert.equal(updated.allowanceApplied, 1000);
   assert.deepEqual(mergeManualOrderPricing(updated, [{ ...row, unitPrice: 100 }], updated.packBenefits), updated);
   const removed = mergeManualOrderPricing(updated, [], updated.packBenefits);
@@ -158,11 +162,11 @@ for (const [remote, migrated, name] of [[false, true, 'local storage'], [true, t
     const { api, getScenes } = persistenceApi(remote, migrated);
     const staleScene = structuredClone(getScenes()[0]);
     const saved = await api.saveSceneManualOrderLines(staleScene, [row]);
-    assert.equal(saved.source_payload.pricing.total, 150);
+    assert.equal(saved.source_payload.pricing.total, 193.22);
     assert.equal(getScenes()[0].source_payload.options.carpet, 'blue');
     assert.equal(getScenes()[0].source_payload.specialRequest.text, 'Please add coffee');
     const resaved = await api.persistScene({ ...staleScene, items: [], source_payload: { ...staleScene.source_payload, options: { carpet: 'red' } } });
-    assert.equal(resaved.source_payload.pricing.total, 150);
+    assert.equal(resaved.source_payload.pricing.total, 193.22);
     assert.equal(resaved.source_payload.manualPurchaseOrderLines[0].category, 'furniture');
     assert.equal(resaved.source_payload.manualPurchaseOrderLines[0].assetType, row.assetType);
     assert.equal(getScenes()[0].source_payload.options.carpet, 'red');

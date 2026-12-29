@@ -14,8 +14,13 @@ export const technicalVisualSections = Object.freeze([
   { number: 5, role: 'wall-banner', title: 'Bâche cloison' },
 ]);
 
-export function layoutTechnicalVisuals(visuals = []) {
+export function layoutTechnicalVisuals(visuals = [], documentInfo = {}) {
   const slots = technicalVisualSections.map((section) => ({ ...section, visuals: [], primary: null }));
+  const reserveViscom = visuals.some((visual) => visual.role === 'reserve-viscom');
+  const siae = /\bsiae\b/i.test(documentInfo.salon || '') || /^[ée]quip[ée]$/i.test(documentInfo.pack || '');
+  if (reserveViscom || (siae && !visuals.some((visual) => visual.role === 'hanging-sign'))) {
+    Object.assign(slots[3], { role: 'reserve-viscom', title: 'VISCOM réserve' });
+  }
   const extra = [];
   const mapped = [];
   let otherCount = 0;

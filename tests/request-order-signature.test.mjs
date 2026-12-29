@@ -1,4 +1,5 @@
 import { wallCoverPackTariff, wallCoverQuote } from '../src/wallCoverPricing.js';
+import { furnitureCharges } from '../src/manualOrderLines.js';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
@@ -137,7 +138,8 @@ test('Signature and SIAE orders use their own fillable PDF templates', async () 
     'drawPurchaseOrderHeaderLine', 'wrapPdfText', 'setPdfFieldAny', 'moneyPdf', 'toPdfWinAnsi', 'truncatePdfText']) loadFunction(api, name);
   for (const [offer, event_name, template] of [['Signature', 'SITL 2027', 'signature'], ['Équipé', 'SIAE 2027', 'siae'], ['Confort', 'SMCL 2026', 'template']]) {
     const header = api.purchaseOrderHeaderInfo({ offer, event_name, project_name: 'Stand de vérification' });
-    const blob = await api.fillPurchaseOrderTemplate({ header, total: 240, lines: [{ label: 'Chaise', quantity: 3, unitPrice: 80, total: 240 }] });
+    const chairs = Array.from({ length: 16 }, () => ({ label: 'Chaise', quantity: 3, unitPrice: 80, total: 240 }));
+    const blob = await api.fillPurchaseOrderTemplate({ header, total: 4293.56, lines: [...chairs, ...furnitureCharges(3840)] });
     const bytes = await blob.arrayBuffer();
     assert.equal(requested.at(-1), `/templates/bon-commande-${template}.pdf`);
     const pdf = await PDFDocument.load(bytes);
@@ -145,7 +147,11 @@ test('Signature and SIAE orders use their own fillable PDF templates', async () 
     assert.equal(fields.rows.length, 15);
     assert.equal(form.getTextField(fields.rows[0].description).getText(), 'Chaise');
     assert.equal(form.getTextField(fields.rows[0].quantity).getText(), '3');
-    assert.equal(form.getTextField(fields.totalTtc).getText(), '288,00 €');
+    assert.equal(form.getTextField(fields.rows[13].description).getText(), 'Assurance mobilier obligatoire');
+    assert.equal(form.getTextField(fields.rows[13].total).getText(), '441,56 €');
+    assert.equal(form.getTextField(fields.rows[14].description).getText(), 'Frais de gestion');
+    assert.equal(form.getTextField(fields.rows[14].total).getText(), '12,00 €');
+    assert.equal(form.getTextField(fields.totalTtc).getText().replace(/\s/g, ''), '5152,27€');
     assert.equal(form.getFields().filter(field => field.constructor.name === 'PDFSignature').length, 1);
     const annotations = new Set(pdf.getPages()[0].node.Annots()?.asArray().map(String));
     assert.ok(form.getFields().every(field => annotations.has(String(field.ref))), 'All form widgets are visible on the PDF page');
